@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { lireErreur } from '@/lib/erreur-flash';
 import { AlertTriangle, CheckCircle2, FileCheck2, Link2, ShieldCheck, Smartphone, Wallet } from 'lucide-react';
 import { PrecoShell } from '@/components/precollecteur/shell';
 import { EmptyState, PageHeader, Section } from '@/components/ui/blocks';
@@ -35,7 +36,8 @@ const ORIGINE: Record<string, string> = { menage: 'Espace de l’abonné', lien:
  * 10/11/2026).
  */
 export default async function PaiementEnLignePage({ searchParams }: { searchParams: Promise<{ erreur?: string }> }) {
-  const { erreur } = await searchParams;
+  const { erreur: idErreur } = await searchParams;
+  const erreur = await lireErreur(idErreur);
   const { supabase, entreprise, user } = await requireEntreprise();
   const disponible = paiementEnLigneDisponible();
   const statut = entreprise.paiement_statut ?? 'inactif';

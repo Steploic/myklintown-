@@ -2,9 +2,9 @@
 
 import { revalidatePath } from 'next/cache';
 import { getSupabase, row, rpc } from '@/lib/server';
-import { estErreurReseau, MESSAGE_RESEAU } from '@/lib/format';
 import { extraireCodeClient } from '@/lib/metier';
 import type { ActionState, ConsigneTerrain } from '@/lib/types';
+import { estErreurReseau, messageLisible } from '@/lib/format';
 
 /**
  * Gestes de terrain, partagés par le gérant (espace précollecteur) et ses
@@ -33,11 +33,9 @@ async function rpcHorodatee(supabase: Awaited<ReturnType<typeof getSupabase>>, f
   return rpc(supabase, fn, args);
 }
 
+/** Message de la base présentable à l’utilisateur (voir `messageLisible`). */
 function erreurLisible(message: string | undefined): string {
-  if (!message) return 'Une erreur est survenue.';
-  if (estErreurReseau({ message })) return MESSAGE_RESEAU;
-  if (/row-level security|42501|permission/i.test(message)) return 'Action refusée : vos droits ne le permettent pas.';
-  return message;
+  return messageLisible(message);
 }
 
 export async function marquerCollecteAction(input: {

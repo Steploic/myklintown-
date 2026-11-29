@@ -3,9 +3,9 @@
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { getSupabase, rpc } from '@/lib/server';
-import { estErreurReseau, MESSAGE_RESEAU } from '@/lib/format';
 import { normaliserNom } from '@/lib/metier';
 import type { ActionState } from '@/lib/types';
+import { estErreurReseau, MESSAGE_RESEAU, messageLisible } from '@/lib/format';
 
 const txt = (fd: FormData, k: string) => String(fd.get(k) ?? '').trim();
 
@@ -40,7 +40,7 @@ export async function demanderAccesMairieAction(_p: ActionState, fd: FormData): 
       if (/already registered|already exists/i.test(error.message)) {
         return { error: 'Un compte existe déjà avec cette adresse : connectez-vous d’abord, puis revenez sur cette page.' };
       }
-      return { error: error.message };
+      return { error: messageLisible(error) };
     }
     if (!data.session) {
       return { ok: 'Compte créé. Confirmez votre adresse e-mail, connectez-vous, puis revenez sur cette page pour envoyer la demande.' };
@@ -54,7 +54,7 @@ export async function demanderAccesMairieAction(_p: ActionState, fd: FormData): 
     p_telephone: txt(fd, 'telephone') || null,
     p_message: txt(fd, 'message') || null,
   });
-  if (error) return { error: estErreurReseau(error) ? MESSAGE_RESEAU : error.message };
+  if (error) return { error: messageLisible(error) };
   revalidatePath('/acces-mairie');
   redirect('/acces-mairie?envoyee=1');
 }
@@ -63,7 +63,7 @@ export async function demanderAccesMairieAction(_p: ActionState, fd: FormData): 
 export async function annulerDemandeAccesAction(_p: ActionState, _fd: FormData): Promise<ActionState> {
   const supabase = await getSupabase();
   const { error } = await rpc(supabase, 'annuler_demande_acces');
-  if (error) return { error: estErreurReseau(error) ? MESSAGE_RESEAU : error.message };
+  if (error) return { error: messageLisible(error) };
   revalidatePath('/acces-mairie');
   redirect('/acces-mairie');
 }
@@ -75,7 +75,7 @@ export async function traiterDemandeAccesAction(_p: ActionState, fd: FormData): 
     p_demande: String(fd.get('demande_id')),
     p_accepter: fd.get('decision') === 'accepter',
   });
-  if (error) return { error: estErreurReseau(error) ? MESSAGE_RESEAU : error.message };
+  if (error) return { error: messageLisible(error) };
   revalidatePath('/dashboard/acces');
   return {};
 }
@@ -89,7 +89,7 @@ export async function accorderCommuneMairieAction(_p: ActionState, fd: FormData)
   if (!commune) return { error: 'Choisissez la commune à rattacher.' };
   const supabase = await getSupabase();
   const { error } = await rpc(supabase, 'accorder_commune_mairie', { p_user: txt(fd, 'user_id'), p_commune: commune });
-  if (error) return { error: estErreurReseau(error) ? MESSAGE_RESEAU : error.message };
+  if (error) return { error: messageLisible(error) };
   revalidatePath('/dashboard/acces');
   return { ok: 'Commune rattachée : le compte la supervise dès maintenant.' };
 }
@@ -97,7 +97,7 @@ export async function accorderCommuneMairieAction(_p: ActionState, fd: FormData)
 export async function retirerCommuneMairieAction(_p: ActionState, fd: FormData): Promise<ActionState> {
   const supabase = await getSupabase();
   const { error } = await rpc(supabase, 'retirer_commune_mairie', { p_user: txt(fd, 'user_id'), p_commune: txt(fd, 'commune_id') });
-  if (error) return { error: estErreurReseau(error) ? MESSAGE_RESEAU : error.message };
+  if (error) return { error: messageLisible(error) };
   revalidatePath('/dashboard/acces');
   return {};
 }

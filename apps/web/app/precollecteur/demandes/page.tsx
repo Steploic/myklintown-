@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { lireErreur } from '@/lib/erreur-flash';
 import { AlertCircle, AlertTriangle, BadgeCheck, Hourglass, Inbox, MapPin, Send } from 'lucide-react';
 import { PrecoShell } from '@/components/precollecteur/shell';
 import { EmptyState, PageHeader } from '@/components/ui/blocks';
@@ -9,8 +10,8 @@ import { proposerDevisAction, retirerDevisAction } from '@/lib/precollecteur/act
 import { etatDossier } from '@/lib/dossier';
 import { ACCES_VOIE, aDesDasri, CATEGORIES, GABARITS, libelleFrequence, libelleTarif, resumerReponses } from '@/lib/devis';
 import { parametre, rows, rpc } from '@/lib/server';
-import { dateFr } from '@/lib/format';
 import type { DemandeOuverte } from '@/lib/types';
+import { dateFr } from '@/lib/format';
 
 export const metadata = { title: 'Demandes de devis' };
 
@@ -21,7 +22,8 @@ export const metadata = { title: 'Demandes de devis' };
  * dans la fiche client.
  */
 export default async function DemandesPage({ searchParams }: { searchParams: Promise<{ erreur?: string }> }) {
-  const { erreur } = await searchParams;
+  const { erreur: idErreur } = await searchParams;
+  const erreur = await lireErreur(idErreur);
   const { supabase, entreprise } = await requireEntreprise();
   const verifie = etatDossier(entreprise.dossier_statut) === 'valide';
   const [{ data }, ouverts] = await Promise.all([rpc(supabase, 'demandes_devis_ouvertes'), parametre(supabase, 'devis_ouverts', 0)]);

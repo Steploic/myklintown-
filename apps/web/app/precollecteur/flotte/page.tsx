@@ -1,4 +1,5 @@
 import { Bike, KeyRound, MessageCircle, Plus, UserCheck, UserRound, X } from 'lucide-react';
+import { lireErreur } from '@/lib/erreur-flash';
 import { PrecoShell } from '@/components/precollecteur/shell';
 import { EmptyState, PageHeader, Section } from '@/components/ui/blocks';
 import { ActionForm, SubmitButton } from '@/components/ui/action-form';
@@ -15,8 +16,8 @@ import {
   statutTricycleAction,
 } from '@/lib/precollecteur/actions';
 import { origineDemande, rows, toutesLesLignes } from '@/lib/server';
-import { ajouterJours, dateFr, isoJour, telInternational, telLisible } from '@/lib/format';
 import type { Employe, Tricycle } from '@/lib/types';
+import { ajouterJours, dateFr, isoJour, telInternational, telLisible } from '@/lib/format';
 
 export const metadata = { title: 'Flotte & équipe' };
 
@@ -33,7 +34,8 @@ const STATUTS_TRICYCLE: Record<string, { label: string; chip: string }> = {
 };
 
 export default async function FlottePage({ searchParams }: { searchParams: Promise<{ invite?: string; erreur?: string }> }) {
-  const { invite, erreur } = await searchParams;
+  const { invite, erreur: idErreur } = await searchParams;
+  const erreur = await lireErreur(idErreur);
   const { supabase, entreprise } = await requireEntreprise();
   const il30 = ajouterJours(isoJour(), -30);
   const origine = await origineDemande();

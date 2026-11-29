@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { lireErreur } from '@/lib/erreur-flash';
 import { notFound } from 'next/navigation';
 import { CalendarCheck, CheckCircle2, FileText, Link2, MapPin, MessageCircle, Pencil, Printer, Receipt, ScrollText, UserCheck } from 'lucide-react';
 import { PrecoShell } from '@/components/precollecteur/shell';
@@ -23,25 +24,9 @@ import { paiementEnLigneDisponible } from '@/lib/paiement/service';
 import { encaissementEnLigneOuvert } from '@/lib/paiement/regles';
 import { qrSvg } from '@/lib/qr';
 import { urlsPreuves } from '@/lib/preuves';
-import {
-  CATEGORIES_INCIDENT,
-  dateFr,
-  dateHeureFr,
-  fcfa,
-  isoJour,
-  joursEntre,
-  messageEcheance,
-  messageRelance,
-  METHODES_PAIEMENT,
-  niveauRelance,
-  STATUT_COLLECTE,
-  STATUT_INCIDENT,
-  statutAbonnement,
-  telInternational,
-  telLisible,
-} from '@/lib/format';
 import { libelleFrequence, libelleTarif } from '@/lib/devis';
 import type { ClientStatut, Collecte, Facture, Incident, Paiement, Zone } from '@/lib/types';
+import { CATEGORIES_INCIDENT, dateFr, dateHeureFr, fcfa, isoJour, joursEntre, messageEcheance, messageRelance, METHODES_PAIEMENT, niveauRelance, STATUT_COLLECTE, STATUT_INCIDENT, statutAbonnement, telInternational, telLisible } from '@/lib/format';
 
 export const metadata = { title: 'Fiche client' };
 
@@ -53,7 +38,8 @@ export default async function FicheClientPage({
   searchParams: Promise<{ cree?: string; lien?: string; facture?: string; erreur?: string }>;
 }) {
   const { id } = await params;
-  const { cree, lien, facture: factureLien, erreur } = await searchParams;
+  const { cree, lien, facture: factureLien, erreur: idErreur } = await searchParams;
+  const erreur = await lireErreur(idErreur);
   const { supabase, entreprise } = await requireEntreprise();
 
   const { data: c } = await supabase

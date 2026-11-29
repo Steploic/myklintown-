@@ -2,6 +2,7 @@ import { clientService } from '@/lib/supabase-service';
 import { row, rows } from '@/lib/server';
 import { ErreurFournisseur, fournisseurActif, soldeNotchPay, virementsDisponibles, type Fournisseur } from './fournisseur';
 import { DELAI_PREPARE_MS, referenceManuelle, type Canal, type IssueVirement, type StatutVirement } from './regles';
+import { messageLisible } from '@/lib/format';
 
 /**
  * Sorties d'argent du compte Notch Pay de MyKlinTown, côté serveur :
@@ -169,7 +170,7 @@ export async function lancerReversement(entrepriseId: string, creePar: string | 
     p_fournisseur: p.fournisseur.nom,
     p_cree_par: creePar,
   });
-  if (error) return { error: error.message };
+  if (error) return { error: messageLisible(error) };
   if (!data) return { rien: true };
   return envoyerVirement(p.admin, p.fournisseur, String(data));
 }
@@ -183,7 +184,7 @@ export async function lancerRemboursement(paiementId: string, creePar: string | 
     p_fournisseur: p.fournisseur.nom,
     p_cree_par: creePar,
   });
-  if (error) return { error: error.message };
+  if (error) return { error: messageLisible(error) };
   return envoyerVirement(p.admin, p.fournisseur, String(data));
 }
 
@@ -205,7 +206,7 @@ export async function noterVirementManuel(
     'entreprise' in cible
       ? await admin.rpc('preparer_reversement', { p_entreprise: cible.entreprise, p_fournisseur: 'manuel', p_cree_par: par })
       : await admin.rpc('preparer_remboursement', { p_paiement: cible.paiement, p_fournisseur: 'manuel', p_cree_par: par });
-  if (error) return { error: error.message };
+  if (error) return { error: messageLisible(error) };
   if (!data) return { rien: true };
   const { data: v } = await admin.from('virements').select('reference, montant_fcfa').eq('id', String(data)).maybeSingle();
   const prepare = row<{ reference: string; montant_fcfa: number }>(v);
@@ -214,7 +215,7 @@ export async function noterVirementManuel(
   if (echec) {
     // Référence déjà utilisée, par exemple : on annule la note pour ne pas bloquer le suivant.
     await noter(admin, prepare.reference, 'echoue', { message: `Non noté : ${echec}`, par });
-    return { error: /unique|duplicate/i.test(echec) ? 'Cette référence est déjà notée pour un autre virement.' : echec };
+    return { error: /unique|duplicate/i.test(echec) ? 'Cette référence est déjà notée pour un autre virement.' : messageLisible(echec) };
   }
   return { reference: prepare.reference, statut: 'reussi', montant: prepare.montant_fcfa };
 }
@@ -306,7 +307,7 @@ export async function trancherVirement(
     message: decision === 'reussi' ? 'Confirmé par l’équipe dans le tableau de bord Notch Pay.' : 'Jamais parti, constaté par l’équipe dans le tableau de bord Notch Pay.',
     par,
   });
-  if (echec) return { error: /unique|duplicate/i.test(echec) ? 'Cette référence Notch Pay est déjà notée pour un autre virement.' : echec };
+  if (echec) return { error: /unique|duplicate/i.test(echec) ? 'Cette référence Notch Pay est déjà notée pour un autre virement.' : messageLisible(echec) };
   return { reference, statut: decision, montant: v.montant_fcfa };
 }
 

@@ -2,8 +2,8 @@
 
 import { revalidatePath } from 'next/cache';
 import { getSupabase, rpc } from '@/lib/server';
-import { estErreurReseau, MESSAGE_RESEAU } from '@/lib/format';
 import type { ActionState } from '@/lib/types';
+import { messageLisible } from '@/lib/format';
 
 /**
  * L'équipe MyKlinTown oriente une demande de devis qu'aucun précollecteur
@@ -22,7 +22,7 @@ export async function orienterDemandeAction(_p: ActionState, fd: FormData): Prom
     p_commune: commune,
     p_entreprise: entreprise,
   });
-  if (error) return { error: estErreurReseau(error) ? MESSAGE_RESEAU : error.message };
+  if (error) return { error: messageLisible(error) };
   revalidatePath('/dashboard/precollecteurs');
   return {
     ok: entreprise

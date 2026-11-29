@@ -1,13 +1,14 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
+import { redirigerAvecErreur } from '@/lib/erreur-flash';
 import { redirect } from 'next/navigation';
 import { getSupabase, row, rpc, utilisateurCourant } from '@/lib/server';
 import { clientService } from '@/lib/supabase-service';
-import { estErreurReseau, MESSAGE_RESEAU } from '@/lib/format';
 import { actualiserPaiement, demarrerPaiement, PAIEMENT_INDISPONIBLE, paiementEnLigneDisponible } from './service';
 import { DOSSIER_A_VALIDER, precollecteurVerifie, type Canal, type StatutPaiementEnLigne } from './regles';
 import type { ActionState } from '@/lib/types';
+import { messageLisible } from '@/lib/format';
 
 export interface ResultatDemande {
   reference?: string;
@@ -90,7 +91,7 @@ export async function creerLienPaiementAction(fd: FormData) {
   const factureId = String(fd.get('facture_id'));
   const clientId = String(fd.get('client_id'));
   const { data, error } = await rpc(supabase, 'creer_lien_paiement', { p_facture: factureId });
-  if (error) redirect(`/precollecteur/clients/${clientId}?erreur=${encodeURIComponent(estErreurReseau(error) ? MESSAGE_RESEAU : error.message)}`);
+  if (error) return redirigerAvecErreur(`/precollecteur/clients/${clientId}`, messageLisible(error));
   redirect(`/precollecteur/clients/${clientId}?lien=${data as string}&facture=${factureId}`);
 }
 
@@ -123,15 +124,15 @@ async function changerStatutPaiement(statut: 'actif' | 'inactif') {
   const ent = await gerantConnecte();
   // Fermer reste toujours possible ; ouvrir exige un dossier validé par MyKlinTown
   // et une entreprise non suspendue (revue du 10/11/2026 : un clic suffisait).
-  if (statut === 'actif' && !precollecteurVerifie(ent)) redirect(`${PAGE_PAIEMENT}?erreur=${encodeURIComponent(DOSSIER_A_VALIDER)}`);
+  if (statut === 'actif' && !precollecteurVerifie(ent)) return redirigerAvecErreur(PAGE_PAIEMENT, DOSSIER_A_VALIDER);
   const admin = clientService();
   // Fermer ne dépend pas du fournisseur : un gérant doit pouvoir fermer pendant une panne ou après le retrait des clés.
-  if (!admin || (statut === 'actif' && !paiementEnLigneDisponible())) redirect(`${PAGE_PAIEMENT}?erreur=${encodeURIComponent(PAIEMENT_INDISPONIBLE)}`);
+  if (!admin || (statut === 'actif' && !paiementEnLigneDisponible())) return redirigerAvecErreur(PAGE_PAIEMENT, PAIEMENT_INDISPONIBLE);
   const { error } = await admin
     .from('entreprises')
     .update({ paiement_statut: statut, paiement_maj_at: new Date().toISOString() })
     .eq('id', ent.id);
-  if (error) redirect(`${PAGE_PAIEMENT}?erreur=${encodeURIComponent('Le changement n’a pas pu être enregistré. Réessayez.')}`);
+  if (error) return redirigerAvecErreur(PAGE_PAIEMENT, 'Le changement n’a pas pu être enregistré. Réessayez.');
   revalidatePath('/precollecteur', 'layout');
   redirect(PAGE_PAIEMENT);
 }
@@ -162,7 +163,7 @@ export async function declarerCompteReversementAction(_p: ActionState, fd: FormD
     p_telephone: String(fd.get('telephone') ?? ''),
     p_titulaire: String(fd.get('titulaire') ?? ''),
   });
-  if (error) return { error: estErreurReseau(error) ? MESSAGE_RESEAU : error.message };
+  if (error) return { error: messageLisible(error) };
   revalidatePath(PAGE_PAIEMENT);
   return {
     ok: data === 'valide'

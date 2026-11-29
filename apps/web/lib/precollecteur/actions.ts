@@ -1,10 +1,10 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
+import { redirigerAvecErreur } from '@/lib/erreur-flash';
 import { redirect } from 'next/navigation';
 import { getSupabase, parametre, row, rows, rpc, toutesLesLignes, type Supa } from '@/lib/server';
 import { requireEntreprise } from './context';
-import { ajouterJours, ajouterMois, dateFr, estErreurReseau, fcfa, isoJour, MESSAGE_RESEAU, STATUTS_A_FACTURER } from '@/lib/format';
 import { cheminInterne, normaliserNom, periodeFacture } from '@/lib/metier';
 import { CATEGORIES_CHARGES, MONTANT_MAX, lireMontant, moisValide } from '@/lib/charges';
 import { enregistrerAcceptation } from '@/lib/acceptations';
@@ -12,6 +12,7 @@ import { estTypeDocument } from '@/lib/documents';
 import { lireQuartiers, type Piece } from '@/lib/dossier';
 import { analyserImport, assainirLigne, clesExistants, MAX_LIGNES_IMPORT, type EtatLigne, type LigneBrute, type ZoneImport } from '@/lib/import-clients';
 import type { ActionState, ClientStatut, Plan } from '@/lib/types';
+import { ajouterJours, ajouterMois, dateFr, fcfa, isoJour, STATUTS_A_FACTURER, messageLisible } from '@/lib/format';
 
 const txt = (fd: FormData, k: string) => {
   const v = String(fd.get(k) ?? '').trim();
@@ -29,14 +30,9 @@ function rafraichir() {
   revalidatePath('/employe', 'layout');
 }
 
+/** Message de la base présentable à l’utilisateur (voir `messageLisible`). */
 function erreurLisible(message: string | undefined): string {
-  if (!message) return 'Une erreur est survenue.';
-  if (estErreurReseau({ message })) return MESSAGE_RESEAU;
-  if (/row-level security|42501|permission/i.test(message)) {
-    return 'Action refusée : vos droits ne le permettent pas.';
-  }
-  if (/duplicate key/i.test(message)) return 'Cet élément existe déjà.';
-  return message;
+  return messageLisible(message);
 }
 
 // =============================================================================
@@ -208,7 +204,7 @@ export async function retirerDevisAction(fd: FormData) {
   const { supabase } = await requireEntreprise();
   const { error } = await rpc(supabase, 'retirer_devis', { p_devis: String(fd.get('devis_id')) });
   rafraichir();
-  if (error) redirect(`/precollecteur/demandes?erreur=${encodeURIComponent(error.message)}`);
+  if (error) return redirigerAvecErreur('/precollecteur/demandes', erreurLisible(error.message));
 }
 
 // =============================================================================
@@ -678,7 +674,8 @@ export async function inviterEmployeAction(fd: FormData) {
   const employeId = String(fd.get('employe_id'));
   const { error } = await rpc(supabase, 'creer_invitation_employe', { p_employe: employeId });
   rafraichir();
-  redirect(`/precollecteur/flotte?${error ? `erreur=${encodeURIComponent(erreurLisible(error.message))}` : `invite=${employeId}`}#employe-${employeId}`);
+  if (error) return redirigerAvecErreur(`/precollecteur/flotte#employe-${employeId}`, erreurLisible(error.message));
+  redirect(`/precollecteur/flotte?invite=${employeId}#employe-${employeId}`);
 }
 
 /** Départ d'un employé : son compte perd l'accès, sa fiche et son historique restent. */
