@@ -3,6 +3,7 @@
 import { revalidatePath } from 'next/cache';
 import { getSupabase, rpc } from '@/lib/server';
 import type { ActionState } from '@/lib/types';
+import { messageLisible } from '@/lib/format';
 
 /**
  * L'équipe MyKlinTown suit une demande d'accompagnement (`suivre_accompagnement`,
@@ -16,7 +17,7 @@ export async function suivreAccompagnementAction(_p: ActionState, fd: FormData):
     p_statut: String(fd.get('statut') ?? ''),
     p_message: String(fd.get('message') ?? '').slice(0, 1000),
   });
-  if (error) return { error: error.message };
+  if (error) return { error: messageLisible(error) };
   revalidatePath('/dashboard/accompagnements');
   revalidatePath('/precollecteur/dossier');
   return { ok: 'Suivi enregistré.' };

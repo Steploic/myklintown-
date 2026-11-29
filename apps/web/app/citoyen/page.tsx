@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { lireErreur } from '@/lib/erreur-flash';
 import {
   AlertTriangle,
   CalendarCheck,
@@ -27,8 +28,8 @@ import { BandeauCharte } from '@/components/client/bandeau-charte';
 import { getMonAbonnement } from '@/lib/client/context';
 import { getCurrentProfile } from '@/lib/get-profile';
 import { rows } from '@/lib/server';
-import { ajouterJours, dateFr, fcfa, isoJour, statutAbonnement, telInternational, telLisible } from '@/lib/format';
 import type { Collecte } from '@/lib/types';
+import { ajouterJours, dateFr, fcfa, isoJour, statutAbonnement, telInternational, telLisible } from '@/lib/format';
 
 export const metadata = { title: 'Mon abonnement' };
 
@@ -44,7 +45,8 @@ export default async function CitoyenAccueil({
 }: {
   searchParams: Promise<{ devis?: string; erreur?: string; rattache?: string }>;
 }) {
-  const { devis: reponse, erreur, rattache } = await searchParams;
+  const { devis: reponse, erreur: idErreur, rattache } = await searchParams;
+  const erreur = await lireErreur(idErreur);
   const { supabase, client, entreprise, demande: enAttente, devis } = await getMonAbonnement();
   const profile = await getCurrentProfile();
   const prenom = profile?.nom?.split(' ')[0] ?? '';

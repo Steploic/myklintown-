@@ -3,6 +3,7 @@
 import { revalidatePath } from 'next/cache';
 import { getSupabase, rpc } from '@/lib/server';
 import type { ActionState } from '@/lib/types';
+import { messageLisible } from '@/lib/format';
 
 /**
  * L'équipe MyKlinTown valide ou refuse le dossier d'un précollecteur
@@ -16,7 +17,7 @@ export async function statuerDossierAction(_p: ActionState, fd: FormData): Promi
   const motif = String(fd.get('motif') ?? '').trim() || null;
   if (decision !== 'valide' && decision !== 'refuse') return { error: 'Décision inconnue.' };
   const { error } = await rpc(supabase, 'statuer_dossier', { p_entreprise: entreprise, p_decision: decision, p_motif: motif });
-  if (error) return { error: error.message };
+  if (error) return { error: messageLisible(error) };
   revalidatePath('/dashboard/precollecteurs');
   return {
     ok: decision === 'valide'

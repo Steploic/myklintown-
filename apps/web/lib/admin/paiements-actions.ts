@@ -2,7 +2,6 @@
 
 import { revalidatePath } from 'next/cache';
 import { getSupabase, row, rpc, utilisateurCourant } from '@/lib/server';
-import { fcfa } from '@/lib/format';
 import {
   actualiserVirement,
   lancerRemboursement,
@@ -13,6 +12,7 @@ import {
 } from '@/lib/paiement/virements';
 import { STATUTS_VIREMENT } from '@/lib/paiement/regles';
 import type { ActionState } from '@/lib/types';
+import { fcfa, messageLisible } from '@/lib/format';
 
 /**
  * Sorties d'argent, pour l'équipe MyKlinTown (« Paiements » de
@@ -64,7 +64,7 @@ export async function statuerCompteReversementAction(_p: ActionState, fd: FormDa
     p_telephone: String(fd.get('telephone') ?? ''),
     p_motif: String(fd.get('motif') ?? '').trim() || null,
   });
-  if (error) return { error: error.message };
+  if (error) return { error: messageLisible(error) };
   revalidatePath(PAGE);
   return { ok: decision === 'valide' ? 'Numéro vérifié : les reversements peuvent partir.' : 'Numéro refusé : le motif s’affiche chez le précollecteur.' };
 }

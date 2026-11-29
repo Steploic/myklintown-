@@ -281,3 +281,31 @@ export function estPanneReseau(e: unknown): boolean {
 export function nomFichier(texte: string): string {
   return texte.trim().replace(/[\/:*?"<>|]+/g, '').replace(/\s+/g, '_');
 }
+
+// --- Messages d'erreur montrés à l'utilisateur ----------------------------------
+
+const ERREUR_GENERIQUE = 'L’opération n’a pas pu aboutir. Réessayez ; si cela continue, prévenez l’équipe MyKlinTown.';
+
+/**
+ * Le message d'une erreur de la base, présentable à l'utilisateur (revue du
+ * 10/11/2026, W7). Les fonctions SQL de MyKlinTown lèvent exprès des messages
+ * en français, qui commencent par une majuscule : ils passent tels quels. Les
+ * messages techniques de Postgres (en anglais, une minuscule en tête) et de
+ * PostgREST ne sortent plus : ils décrivaient le schéma (tables, contraintes,
+ * politiques) à qui les lisait.
+ */
+export function messageLisible(e: { message?: string; code?: string; status?: number } | string | null | undefined): string {
+  const err = typeof e === 'string' ? { message: e } : (e ?? {});
+  const m = (err.message ?? '').trim();
+  if (!m) return 'Une erreur est survenue.';
+  if (estErreurReseau(err)) return MESSAGE_RESEAU;
+  if (/row-level security|permission denied|insufficient privilege/i.test(m)) return 'Action refusée : vos droits ne le permettent pas.';
+  if (/duplicate key/i.test(m)) return 'Cet élément existe déjà.';
+  if (/violates foreign key constraint/i.test(m)) return 'Cet élément est encore utilisé ailleurs.';
+  if (/violates check constraint|invalid input (syntax|value)|out of range/i.test(m)) return 'Valeur refusée : vérifiez la saisie.';
+  if (/null value in column/i.test(m)) return 'Un champ obligatoire est vide.';
+  if (/value too long/i.test(m)) return 'Texte trop long.';
+  if (/^PGRST/.test(err.code ?? '') || /JWT|PGRST|schema cache|Could not find the function|JSON object requested/i.test(m)) return ERREUR_GENERIQUE;
+  if (/^[a-z]/.test(m)) return ERREUR_GENERIQUE;
+  return m;
+}

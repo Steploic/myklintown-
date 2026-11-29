@@ -5,6 +5,7 @@ import { redirect } from 'next/navigation';
 import { getSupabase, rpc } from '@/lib/server';
 import { normaliserNom } from '@/lib/metier';
 import type { ActionState } from '@/lib/types';
+import { messageLisible } from '@/lib/format';
 
 /** Nom et téléphone du compte connecté (le rôle, lui, reste verrouillé en base). */
 export async function majProfilAction(_p: ActionState, fd: FormData): Promise<ActionState> {
@@ -55,7 +56,7 @@ export async function rattacherCompteAction(_p: ActionState, fd: FormData): Prom
     return {
       error: /function|schema cache/i.test(error.message)
         ? 'Cette fonction n’est pas encore activée. Réessayez plus tard.'
-        : error.message,
+        : messageLisible(error),
     };
   }
   // Depuis 20261113000021, un essai refusé ne lève plus d'erreur (sa trace doit
