@@ -14,9 +14,10 @@ import {
 } from '@/lib/admin/paiements-actions';
 import { virementsDisponibles } from '@/lib/paiement/fournisseur';
 import { CANAUX, STATUTS_VIREMENT, type Canal, type StatutVirement } from '@/lib/paiement/regles';
+import { etatCompteNotchPay, type EtatCompteNotchPay } from '@/lib/paiement/virements';
 import { getCurrentProfile } from '@/lib/get-profile';
 import { getSupabase, parametre, rows, rpc } from '@/lib/server';
-import { dateFr, dateHeureFr, fcfa, telInternational, telLisible } from '@/lib/format';
+import { dateFr, dateHeureFr, fcfa, heureFr, telInternational, telLisible } from '@/lib/format';
 
 export const metadata = { title: 'Paiements' };
 export const dynamic = 'force-dynamic';
@@ -91,7 +92,7 @@ export default async function PaiementsPage() {
   const profil = await getCurrentProfile();
   if (profil?.role !== 'admin') redirect('/dashboard');
   const supabase = await getSupabase();
-  const [s, c, v, t, delai, minimum] = await Promise.all([
+  const [s, c, v, t, delai, minimum, compteNotchPay] = await Promise.all([
     rpc(supabase, 'soldes_reversement'),
     supabase
       .from('comptes_reversement')
@@ -112,6 +113,7 @@ export default async function PaiementsPage() {
       .limit(200),
     parametre(supabase, 'reversement_delai_heures', 24),
     parametre(supabase, 'reversement_minimum_fcfa', 1000),
+    etatCompteNotchPay(),
   ]);
   const soldes = rows<Solde>(s.data);
   const comptes = rows<Compte>(c.data);
@@ -142,6 +144,14 @@ export default async function PaiementsPage() {
           Les virements Notch Pay ne sont pas ouverts sur ce déploiement (clé privée absente ou incompatible). Faites les
           virements depuis le tableau de bord Notch Pay, puis notez-les ici avec leur référence.
         </p>
+      )}
+
+      {compteNotchPay.etat !== 'ferme' && (
+        <CompteNotchPay
+          compte={compteNotchPay}
+          du={total('disponible_fcfa') + total('en_delai_fcfa') + total('a_rembourser_fcfa')}
+          enCours={total('en_cours_fcfa')}
+        />
       )}
 
       <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-3">
@@ -384,6 +394,46 @@ export default async function PaiementsPage() {
         )}
       </Section>
     </PortalShell>
+  );
+}
+
+/**
+ * Le solde du compte Notch Pay, lu à chaque affichage, face à ce que MyKlinTown
+ * doit (parts des précollecteurs pas encore reversées, trop-perçus). Lu
+ * correctement, il prouve aussi que les clés du déploiement sont acceptées.
+ */
+function CompteNotchPay({ compte, du, enCours }: { compte: Exclude<EtatCompteNotchPay, { etat: 'ferme' }>; du: number; enCours: number }) {
+  if (compte.etat === 'erreur') {
+    return (
+      <p role="alert" data-testid="compte-notchpay" className="mb-4 rounded-md border border-terrain-stop/25 bg-terrain-stop/5 px-3 py-2 text-body-sm text-terrain-stop">
+        Solde Notch Pay illisible : {compte.message}
+      </p>
+    );
+  }
+  const manque = du - (compte.disponible + compte.enAttente);
+  return (
+    <section data-testid="compte-notchpay" className="card-soft mb-6 p-4 sm:p-5">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-body-sm font-medium text-muted-foreground">Solde du compte Notch Pay</p>
+          <p className="num mt-1 text-[1.75rem] font-bold leading-none text-brand-ink">{fcfa(compte.disponible)}</p>
+          <p className="mt-2 text-small text-muted-foreground">
+            disponible · {fcfa(compte.enAttente)} en attente · lu à {heureFr(compte.luA)}
+          </p>
+        </div>
+        <span className={manque > 0 ? 'chip-stop' : 'chip-ok'}>{manque > 0 ? `Il manque ${fcfa(manque)}` : 'Couvre ce qui est dû'}</span>
+      </div>
+      <p className="mt-3 text-body-sm text-muted-foreground">
+        Dû par MyKlinTown : <strong className="num text-brand-ink">{fcfa(du)}</strong> (parts des précollecteurs pas encore
+        reversées, trop-perçus à rembourser){enCours > 0 && <>, sans compter {fcfa(enCours)} de virements en cours</>}.
+      </p>
+      {manque > 0 && (
+        <p className="mt-2 text-body-sm text-terrain-stop">
+          Le solde ne couvre pas tout : frais Notch Pay plus élevés que la commission, retrait fait hors de l’application,
+          ou paiements encore en attente chez Notch Pay. Vérifiez dans le tableau de bord Notch Pay avant de reverser.
+        </p>
+      )}
+    </section>
   );
 }
 

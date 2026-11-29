@@ -4,7 +4,7 @@
  * un virement dont on ne sait pas s'il est parti passe « à vérifier » et n'est
  * jamais renvoyé ; un refus net le note « échoué ».
  */
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fausseBase, ilYA, type FausseBase, type Ligne } from '../support/fausse-base';
 
 const etat = vi.hoisted(() => ({
@@ -294,5 +294,39 @@ describe('reversements automatiques', () => {
     base.tables.comptes_reversement!.push({ entreprise_id: 'ent-2', statut: 'valide' });
     const r = await v.reversementsAutomatiques({ budgetMs: -1 });
     expect(r).toMatchObject({ lances: 0, restants: 2 });
+  });
+});
+
+describe('solde du compte Notch Pay (Administration → Paiements)', () => {
+  beforeEach(() => {
+    vi.stubEnv('NOTCHPAY_PUBLIC_KEY', 'pk_test.publique');
+    vi.stubEnv('NOTCHPAY_PRIVATE_KEY', 'sk_test.privee');
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
+
+  it('virements fermés ou simulation : rien n’est demandé à Notch Pay', async () => {
+    const espion = vi.fn();
+    vi.stubGlobal('fetch', espion);
+    etat.virementsOuverts = false;
+    expect(await v.etatCompteNotchPay()).toEqual({ etat: 'ferme' });
+    etat.virementsOuverts = true;
+    etat.fournisseur = { ...etat.fournisseur!, nom: 'simulation' };
+    expect(await v.etatCompteNotchPay()).toEqual({ etat: 'ferme' });
+    expect(espion).not.toHaveBeenCalled();
+  });
+
+  it('solde lu : montants et heure de lecture', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ balance: { available: 4_200, pending: 700 } }), { status: 200 })));
+    expect(await v.etatCompteNotchPay()).toMatchObject({ etat: 'ok', disponible: 4_200, enAttente: 700, luA: expect.any(String) });
+  });
+
+  it('clé refusée ou Notch Pay injoignable : un message, jamais une page cassée', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ message: 'Invalid Private Key' }), { status: 406 })));
+    expect(await v.etatCompteNotchPay()).toMatchObject({ etat: 'erreur', message: expect.stringMatching(/clé privée/) });
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('fetch failed'); }));
+    expect(await v.etatCompteNotchPay()).toEqual({ etat: 'erreur', message: 'Notch Pay n’a pas répondu à temps. Rechargez la page dans un instant.' });
   });
 });

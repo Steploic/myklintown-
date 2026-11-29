@@ -1,6 +1,6 @@
 import { clientService } from '@/lib/supabase-service';
 import { row, rows } from '@/lib/server';
-import { ErreurFournisseur, fournisseurActif, virementsDisponibles, type Fournisseur } from './fournisseur';
+import { ErreurFournisseur, fournisseurActif, soldeNotchPay, virementsDisponibles, type Fournisseur } from './fournisseur';
 import { DELAI_PREPARE_MS, referenceManuelle, type Canal, type IssueVirement, type StatutVirement } from './regles';
 
 /**
@@ -401,4 +401,30 @@ export async function reversementsAutomatiques({ budgetMs = 45_000 }: { budgetMs
     else if (r.statut === 'echoue') bilan.echoues++;
   }
   return bilan;
+}
+
+/** Solde du compte Notch Pay, pour l'équipe (Administration → Paiements). */
+export type EtatCompteNotchPay =
+  | { etat: 'ferme' }
+  | { etat: 'ok'; disponible: number; enAttente: number; luA: string }
+  | { etat: 'erreur'; message: string };
+
+/**
+ * Lit le solde du compte Notch Pay de MyKlinTown. `ferme` : virements non
+ * ouverts sur ce déploiement (clé privée absente) ou simulation. Une erreur ne
+ * casse jamais la page : elle s'affiche, et c'est justement ce qu'on veut voir
+ * quand une clé est refusée.
+ */
+export async function etatCompteNotchPay(): Promise<EtatCompteNotchPay> {
+  const fournisseur = fournisseurActif();
+  if (!fournisseur || fournisseur.nom !== 'notchpay' || !virementsDisponibles()) return { etat: 'ferme' };
+  try {
+    const s = await soldeNotchPay();
+    return { etat: 'ok', ...s, luA: new Date().toISOString() };
+  } catch (e) {
+    return {
+      etat: 'erreur',
+      message: e instanceof ErreurFournisseur ? e.message : 'Notch Pay n’a pas répondu à temps. Rechargez la page dans un instant.',
+    };
+  }
 }
