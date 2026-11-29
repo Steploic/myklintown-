@@ -129,6 +129,15 @@ export async function envoyerVirement(admin: Admin, fournisseur: Fournisseur, id
     const note = ambigu ? `Issue inconnue (${message}) : vérifiez dans le tableau de bord Notch Pay avant toute décision.` : message;
     // Si même cette note échoue, le rapprochement le passera « à vérifier » (préparé trop longtemps).
     await noter(admin, v.reference, statut, { message: note });
+    // Refusé avec le bénéficiaire gardé de la dernière fois (supprimé chez Notch
+    // Pay ?) : il sera recréé au prochain virement, au lieu d'échouer à chaque fois.
+    if (!ambigu && beneficiaire && v.objet === 'reversement') {
+      await admin
+        .from('comptes_reversement')
+        .update({ beneficiaire_fournisseur: null })
+        .eq('entreprise_id', v.entreprise_id)
+        .eq('beneficiaire_fournisseur', beneficiaire);
+    }
     return { reference: v.reference, statut, montant: v.montant_fcfa, message: note, error: ambigu ? undefined : `Virement refusé : ${message}` };
   }
 

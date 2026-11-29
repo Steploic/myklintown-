@@ -100,10 +100,35 @@ async function appel(chemin: string, init: { method: 'GET' | 'POST'; body?: unkn
   const json = (await r.json().catch(() => ({}))) as Record<string, unknown>;
   if (!r.ok) {
     const message = typeof json.message === 'string' ? json.message : `Notch Pay a répondu ${r.status}`;
+    // Référence déjà prise (422, vérifié en sandbox le 29/11/2026) : Notch Pay
+    // connaît DÉJÀ ce virement, qui a pu partir. Surtout pas « échoué », ce qui
+    // libérerait ses paiements pour un second virement.
+    if (r.status === 422 && referenceDejaPrise(json)) {
+      throw new ErreurFournisseur('Notch Pay connaît déjà cette référence de virement : il est peut-être parti.', { ambigu: true });
+    }
+    // Liste d'adresses IP : Notch Pay n'accepte les virements par API que depuis
+    // les adresses déclarées (Settings → Developer → IPs). Rien n'est parti.
+    if (r.status === 403 && init.prive) {
+      throw new ErreurFournisseur(
+        `Notch Pay refuse l'appel (403) : adresse IP du serveur non déclarée chez Notch Pay ? Rien n'est parti ; faites le virement depuis le tableau de bord Notch Pay, puis notez-le ici.`,
+      );
+    }
     // 5xx, 408 : la demande a pu être prise en compte malgré l'erreur.
     throw new ErreurFournisseur(message, { ambigu: r.status >= 500 || r.status === 408 });
   }
   return json;
+}
+
+/** Le refus porte-t-il sur une référence déjà utilisée (`errors.reference`) ? */
+function referenceDejaPrise(json: Record<string, unknown>): boolean {
+  const ref = (json.errors as Record<string, unknown> | undefined)?.reference;
+  const textes = Array.isArray(ref) ? ref.map(String) : typeof ref === 'string' ? [ref] : [];
+  return textes.some((t) => /already|taken|exist/i.test(t));
+}
+
+/** Réseau fermé aux virements chez Notch Pay (`payout: 0` dans /channels) : refus 422 sur le canal. */
+function canalRefuse(e: unknown): boolean {
+  return e instanceof Error && /selected channel is invalid/i.test(e.message);
 }
 
 /** Identifiant d'un bénéficiaire dans la réponse de Notch Pay (`beneficiary`, selon les versions `recipient`). */
@@ -144,10 +169,19 @@ export const notchPay: Fournisseur = {
 
   /**
    * Virement Notch Pay : un bénéficiaire (`POST /recipients`, une fois par
-   * numéro), puis le virement (`POST /transfers`), en-tête X-Grant. Le corps
-   * exact n'a pu être lu que dans les SDK publiés (la documentation n'était pas
-   * joignable) : le premier virement se teste en sandbox (docs/PAIEMENTS.md).
-   * Un refus de Notch Pay (4xx) n'a fait partir aucun argent.
+   * numéro), puis le virement (`POST /transfers`), en-tête X-Grant. Un refus de
+   * Notch Pay (4xx) n'a fait partir aucun argent, sauf « référence déjà prise ».
+   *
+   * Vérifié en sandbox le 29/11/2026 (scripts/notchpay-sandbox.mjs) :
+   *   • `/recipients` répond 201 avec `beneficiary.id` (bn.…) ; le même numéro
+   *     renvoie le même bénéficiaire ; `account_number` est exigé ;
+   *   • Orange Money est fermé aux virements (`payout: 0` dans /channels) :
+   *     422 « The selected channel is invalid » ; MTN est ouvert ;
+   *   • `/transfers` : 201, `transfer.status` « processing », puis « complete »
+   *     ou « failed » ; `description` est exigée ; une référence déjà prise est
+   *     refusée (422) ; le suivi se fait par LEUR référence (trf.…) — la nôtre
+   *     répond 404 ;
+   *   • `beneficiary_data` (documenté) est refusé : un bénéficiaire enregistré est nécessaire.
    */
   async virer(d) {
     let beneficiaire = d.beneficiaire ?? null;
@@ -169,6 +203,11 @@ export const notchPay: Fournisseur = {
         beneficiaire = idBeneficiaire(r);
       } catch (e) {
         // Créer un bénéficiaire ne déplace pas d'argent : rien d'ambigu ici.
+        if (canalRefuse(e)) {
+          throw new ErreurFournisseur(
+            `Notch Pay ne verse pas vers ${d.canal === 'cm.orange' ? 'Orange Money' : 'ce réseau'} pour l'instant : demandez un numéro MTN Mobile Money, ou versez depuis le tableau de bord Notch Pay et notez-le ici.`,
+          );
+        }
         throw new ErreurFournisseur(`Bénéficiaire refusé par Notch Pay : ${e instanceof Error ? e.message : 'erreur inconnue'}`);
       }
       if (!beneficiaire) throw new ErreurFournisseur('Réponse inattendue de Notch Pay (bénéficiaire sans identifiant).');

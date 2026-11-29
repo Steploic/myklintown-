@@ -3469,6 +3469,42 @@ export const PARCOURS = [
     },
   },
   {
+    titre: 'Plafond d’un virement (500 000 FCFA chez Notch Pay) : les plus anciens partent d’abord, le reste attend le suivant ; un paiement seul au-delà est signalé',
+    async jouer(db, s) {
+      if (!(await avec0030(db))) return;
+      const avant = await valeur(db, `select valeur::text from public.parametres_plateforme where cle = 'reversement_plafond_fcfa'`);
+      try {
+        await db.query(`update public.parametres_plateforme set valeur = '7000' where cle = 'reversement_plafond_fcfa'`);
+        await comme(db, 'service', (tx) => compteValide(tx, s.entA));
+        for (const [i, heures] of [[1, 72], [2, 60], [3, 48]]) {
+          const { client, facture } = await comme(db, s.gerantA, (tx) => factureNeuveA(tx, s, `Foyer plafond ${i}`));
+          await comme(db, 'service', (tx) => paiementConfirme(tx, { reference: `PLAF-A-${i}`, entreprise: s.entA, client, facture, heures }));
+        }
+        // 3 × 3 150 FCFA dus ; plafond 7 000 : les deux plus anciens partent (6 300), le troisième attend.
+        const id1 = await comme(db, 'service', (tx) => valeur(tx, `select public.preparer_reversement($1, 'notchpay')`, [s.entA]));
+        const v1 = (await db.query(`select reference, montant_fcfa from public.virements where id = $1`, [id1])).rows[0];
+        const partis = (await db.query(`select reference from public.paiements_en_ligne where reversement_id = $1 order by reference`, [id1])).rows.map((x) => x.reference);
+        if (v1.montant_fcfa !== 6300 || partis.join() !== 'PLAF-A-1,PLAF-A-2') throw new Error(`premier virement : ${v1.montant_fcfa} FCFA, ${partis}`);
+        await comme(db, 'service', (tx) => tx.query(`select public.maj_virement($1, 'reussi', 'trf.plafond.1')`, [v1.reference]));
+        const id2 = await comme(db, 'service', (tx) => valeur(tx, `select public.preparer_reversement($1, 'notchpay')`, [s.entA]));
+        const v2 = (await db.query(`select reference, montant_fcfa from public.virements where id = $1`, [id2])).rows[0];
+        if (v2?.montant_fcfa !== 3150) throw new Error(`le reste n'est pas parti avec le suivant : ${JSON.stringify(v2)}`);
+        await comme(db, 'service', (tx) => tx.query(`select public.maj_virement($1, 'reussi', 'trf.plafond.2')`, [v2.reference]));
+        // Un paiement seul au-delà du plafond : refus explicite, pas un silence qui le bloquerait pour toujours.
+        await db.query(`update public.parametres_plateforme set valeur = '3000' where cle = 'reversement_plafond_fcfa'`);
+        const { client, facture } = await comme(db, s.gerantA, (tx) => factureNeuveA(tx, s, 'Foyer plafond 4'));
+        await comme(db, 'service', (tx) => paiementConfirme(tx, { reference: 'PLAF-A-4', entreprise: s.entA, client, facture, heures: 48 }));
+        const refus = await comme(db, 'service', (tx) => tx.query(`select public.preparer_reversement($1, 'notchpay')`, [s.entA])).then(() => null, (e) => e.message);
+        if (!/plafond/.test(refus ?? '')) throw new Error(`paiement au-delà du plafond : ${refus ?? 'accepté ou ignoré en silence'}`);
+      } finally {
+        await db.query(`update public.parametres_plateforme set valeur = $1::jsonb where cle = 'reversement_plafond_fcfa'`, [avant ?? '500000']);
+        await db.query(`delete from public.paiements_en_ligne where reference like 'PLAF-A-%'`);
+        await db.query(`delete from public.virements where entreprise_id = $1`, [s.entA]);
+        await db.query(`delete from public.comptes_reversement where entreprise_id = $1`, [s.entA]);
+      }
+    },
+  },
+  {
     titre: 'Remboursement d’un trop-perçu : vers le numéro qui a payé, une fois ; virement manuel noté avec sa référence',
     async jouer(db, s) {
       if (!(await avec0030(db))) return;

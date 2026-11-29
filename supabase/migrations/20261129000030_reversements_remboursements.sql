@@ -60,7 +60,9 @@ insert into public.parametres_plateforme (cle, valeur, description) values
   ('reversement_delai_heures', '24',
    'Heures entre la confirmation d''un paiement en ligne et son reversement au précollecteur (marge pour une erreur ou une contestation).'),
   ('reversement_minimum_fcfa', '1000',
-   'Montant minimal d''un reversement par Notch Pay : en dessous, la part attend le suivant (frais de virement).')
+   'Montant minimal d''un reversement par Notch Pay : en dessous, la part attend le suivant (frais de virement).'),
+  ('reversement_plafond_fcfa', '500000',
+   'Montant maximal d''un virement Notch Pay (plafond du canal Mobile Money, /channels le 29/11/2026) : au-delà, le reste part avec le reversement suivant.')
 on conflict (cle) do nothing;
 
 -- =============================================================================
@@ -239,8 +241,10 @@ declare
   c public.comptes_reversement;
   v_delai int := public.parametre_entier('reversement_delai_heures', 24);
   v_min int := public.parametre_entier('reversement_minimum_fcfa', 1000);
+  v_plafond int := public.parametre_entier('reversement_plafond_fcfa', 500000);
   v_ids uuid[];
   v_total int;
+  v_du int;
   v_id uuid;
 begin
   if p_fournisseur is null or p_fournisseur not in ('notchpay', 'simulation', 'manuel') then
@@ -260,7 +264,7 @@ begin
   end if;
 
   with l as (
-    select t.id, public.part_precollecteur(t.montant_fcfa, t.commission_fcfa, t.a_rembourser_fcfa) as part
+    select t.id, t.termine_at, public.part_precollecteur(t.montant_fcfa, t.commission_fcfa, t.a_rembourser_fcfa) as part
       from public.paiements_en_ligne t
      where t.entreprise_id = p_entreprise
        and t.statut = 'reussi'
@@ -269,9 +273,20 @@ begin
        and t.termine_at <= now() - make_interval(hours => v_delai)
        and (p_fournisseur = 'manuel' or t.fournisseur = p_fournisseur)
        for update of t
+  ), cumul as (
+    -- Les plus anciens d'abord, dans la limite du plafond d'un virement.
+    select l.id, l.part, sum(l.part) over (order by l.termine_at, l.id) as cumul
+      from l
+     where l.part > 0
   )
-  select array_agg(id), coalesce(sum(part), 0)::int into v_ids, v_total from l where part > 0;
+  select array_agg(id) filter (where cumul <= v_plafond), coalesce(sum(part) filter (where cumul <= v_plafond), 0)::int,
+         coalesce(sum(part), 0)::int
+    into v_ids, v_total, v_du from cumul;
 
+  -- Un seul paiement au-delà du plafond : il ne partirait jamais, autant le dire.
+  if v_total <= 0 and v_du > 0 then
+    raise exception 'Un paiement dépasse à lui seul le plafond d''un virement (% FCFA) : versez-le depuis le tableau de bord Notch Pay, ou relevez reversement_plafond_fcfa', v_plafond;
+  end if;
   if v_total <= 0 or (p_fournisseur <> 'manuel' and v_total < v_min) then return null; end if;
 
   insert into public.virements (reference, objet, entreprise_id, fournisseur, canal, telephone, titulaire, montant_fcfa, cree_par)
@@ -465,6 +480,6 @@ from (
   union all
   select 5, 'Réglages du reversement',
          (select count(*) from public.parametres_plateforme
-           where cle in ('reversement_delai_heures', 'reversement_minimum_fcfa')) = 2,
-         'reversement_delai_heures, reversement_minimum_fcfa'
+           where cle in ('reversement_delai_heures', 'reversement_minimum_fcfa', 'reversement_plafond_fcfa')) = 3,
+         'reversement_delai_heures, reversement_minimum_fcfa, reversement_plafond_fcfa'
 ) x order by n;

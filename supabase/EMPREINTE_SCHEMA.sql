@@ -521,7 +521,7 @@ with attendu (categorie, objet, valeur, migration) as (
     ('fonction', 'prefixe_facture_suivant()', '36d9ce2fa55d|invoker|search_path=public|anon=non|connecte=oui', '20261114000022_liste_attente_gardes_creation'),
     ('fonction', 'prendre_demande(p_demande uuid)', '1c478f487920|definer|search_path=public|anon=non|connecte=oui', '20261114000022_liste_attente_gardes_creation'),
     ('fonction', 'preparer_remboursement(p_paiement uuid, p_fournisseur text, p_cree_par uuid)', 'c3c3bf82008b|definer|search_path=public|anon=non|connecte=non', '20261129000030_reversements_remboursements'),
-    ('fonction', 'preparer_reversement(p_entreprise uuid, p_fournisseur text, p_cree_par uuid)', '3ea9c62ef3cb|definer|search_path=public|anon=non|connecte=non', '20261129000030_reversements_remboursements'),
+    ('fonction', 'preparer_reversement(p_entreprise uuid, p_fournisseur text, p_cree_par uuid)', '781eefce327e|definer|search_path=public|anon=non|connecte=non', '20261129000030_reversements_remboursements'),
     ('fonction', 'promouvoir_utilisateur(p_email text, p_role user_role)', 'bfad83078a1c|definer|search_path=public|anon=non|connecte=non', '20260831000003_securite_rls_et_roles'),
     ('fonction', 'proposer_devis(p_demande uuid, p_tarif integer, p_facturation_mois integer, p_passages integer, p_sacs boolean, p_volume integer, p_note text)', 'da9ea595debd|definer|search_path=public|anon=non|connecte=oui', '20261110000018_devis_tarif_abonne'),
     ('fonction', 'purger_donnees_de_test(p_entreprise uuid, p_clients uuid[])', '9a09c0fd96f1|definer|search_path=public|anon=non|connecte=non', '20261019000014_charte_facture_conforme'),

@@ -12,7 +12,7 @@ export const maxDuration = 60;
  * Double verrou : CRON_SECRET (comme le rapprochement) ET l'interrupteur
  * REVERSEMENTS_AUTOMATIQUES=1. Sans l'interrupteur, rien ne part : l'équipe
  * reverse à la main depuis l'administration (« Paiements »). À n'allumer
- * qu'après quelques reversements manuels réussis (docs/PAIEMENTS.md).
+ * qu'après quelques reversements manuels réussis (lib/paiement/README.md).
  */
 export async function GET(request: Request) {
   if (!appelPlanifieValide(request.headers.get('authorization'), process.env.CRON_SECRET)) {

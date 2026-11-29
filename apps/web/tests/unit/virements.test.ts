@@ -126,6 +126,22 @@ describe('reverser au précollecteur', () => {
     expect(ligne()).toMatchObject({ statut: 'echoue', message: 'Solde insuffisant' });
   });
 
+  it('refus net avec le bénéficiaire gardé : oublié, pour être recréé au prochain virement', async () => {
+    base.tables.comptes_reversement![0]!.beneficiaire_fournisseur = 'rcp_supprime';
+    virer.mockRejectedValue(new ErreurFournisseur('Invalid beneficiary format.'));
+    await v.lancerReversement('ent-1', null);
+    expect(ligne()).toMatchObject({ statut: 'echoue' });
+    expect(base.tables.comptes_reversement![0]!.beneficiaire_fournisseur).toBeNull();
+  });
+
+  it('doute : le bénéficiaire gardé n’est pas oublié (le virement a pu partir avec lui)', async () => {
+    base.tables.comptes_reversement![0]!.beneficiaire_fournisseur = 'rcp_connu';
+    virer.mockRejectedValue(new ErreurFournisseur('Notch Pay connaît déjà cette référence de virement : il est peut-être parti.', { ambigu: true }));
+    await v.lancerReversement('ent-1', null);
+    expect(ligne()).toMatchObject({ statut: 'a_verifier' });
+    expect(base.tables.comptes_reversement![0]!.beneficiaire_fournisseur).toBe('rcp_connu');
+  });
+
   it('doute (5xx, délai, coupure) : « à vérifier », jamais « échoué » ni renvoyé', async () => {
     for (const erreur of [new ErreurFournisseur('Notch Pay a répondu 502', { ambigu: true }), new TypeError('fetch failed'), new DOMException('timeout', 'TimeoutError')]) {
       base.tables.virements = [];

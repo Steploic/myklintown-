@@ -61,11 +61,27 @@ destinataire » (avec la référence Notch Pay) ou « Jamais parti ». Seul un r
    ```bash
    NOTCHPAY_PUBLIC_KEY=pk_test.… NOTCHPAY_PRIVATE_KEY=sk_test.… node scripts/notchpay-sandbox.mjs 6XXXXXXXX cm.mtn 100
    ```
-   Le script affiche les réponses brutes. Vérifier `beneficiary.id`, `transfer.reference`,
-   `transfer.status`. **Le corps exact des virements n'a pu être relevé que dans les SDK publiés**
-   (`notchpay-client`, `@xkorienta/payment-sdk`) : la documentation Notch Pay n'était pas joignable
-   au moment de l'écriture. Si un champ diffère, le corriger dans `notchPay.virer()`
-   (`fournisseur.ts`), à un seul endroit.
+   Le script affiche les réponses brutes. En sandbox, seuls les numéros de test de Notch Pay sont
+   acceptés : `670000000` (versé), `670000001` (solde insuffisant), `670000002` (échec),
+   `670000003` (délai), `670000004` (annulé). Si un champ diffère un jour, le corriger dans
+   `notchPay.virer()` (`fournisseur.ts`), à un seul endroit.
+
+   **Vérifié en sandbox le 29/11/2026** (script ci-dessus et sondes à la main) :
+   - `POST /recipients` → 201, `beneficiary.id` (`bn.…`) ; le même numéro renvoie le même
+     bénéficiaire ; `account_number` est exigé ;
+   - **Orange Money est fermé aux virements** (`payout: 0` dans `GET /channels`) : 422 « The
+     selected channel is invalid ». **MTN est ouvert.** C'était l'inverse le 26/10 : ça bouge. Un
+     précollecteur sur Orange reçoit un message clair ; lui demander un numéro MTN, ou virer à la main ;
+   - `POST /transfers` → 201, `transfer.status` « processing » puis, quelques secondes plus tard,
+     « complete » (versé) ou « failed » (les quatre numéros d'échec) ; frais à 0 en sandbox ;
+     `description` exigée ; plafond 500 000 FCFA par virement (`reversement_plafond_fcfa`) ;
+   - une **référence déjà prise est refusée** (422) : traité comme un doute (« à vérifier »),
+     jamais comme un échec, car Notch Pay connaît déjà ce virement ;
+   - le virement se suit par **leur** référence (`trf.…`) ; `GET /transfers/<notre référence>`
+     répond 404, et la liste des virements ne renvoie pas la nôtre ;
+   - `beneficiary_data` (documenté) est refusé (« Invalid beneficiary format ») ;
+   - `POST /refunds` répond 403 : les trop-perçus se remboursent donc par virement ;
+   - sans `X-Grant` : 406 « Private Key Required ».
 3. **Vercel, environnement Production seulement** (variables « Sensitive ») :
    `NOTCHPAY_PUBLIC_KEY` (pk…), `NOTCHPAY_PRIVATE_KEY` (sk…), `NOTCHPAY_WEBHOOK_HASH`,
    `SUPABASE_SECRET_KEY`, `CRON_SECRET`. Les deux clés doivent être du même monde (réelle avec
@@ -74,7 +90,17 @@ destinataire » (avec la référence Notch Pay) ou « Jamais parti ». Seul un r
    événements `payment.*` **et `transfer.*`**.
 5. **Notch Pay** : vérifier que les virements (« payouts ») sont activés sur le compte, et comment
    leurs frais sont prélevés (en plus du montant, sur le solde ? à lire dans les tarifs du compte
-   Business). Le solde doit couvrir les reversements, frais compris.
+   Business). Le solde doit couvrir les reversements, frais compris. Deux points de leur
+   documentation à régler AVANT le premier virement réel :
+   - **Adresses IP** : « For API transfers, you must add your IP address to the whitelist »
+     (business.notchpay.co/settings/developer/ips). Les fonctions Vercel n'ont pas d'adresse fixe :
+     si Notch Pay l'exige en réel, le virement est refusé (403, message explicite dans
+     l'application, rien ne part) et l'équipe vire depuis le tableau de bord Notch Pay, puis le
+     note ici. À demander à Notch Pay (contact Business) ;
+   - **Détection de fraude** : Notch Pay prévient qu'envoyer sans cesse vers le même numéro peut
+     faire bloquer le compte, sauf si le modèle d'affaires l'exige et qu'on le lui a dit. C'est
+     notre cas (un numéro par précollecteur) : **le déclarer à Notch Pay par écrit**, et préférer
+     des reversements groupés (hebdomadaires) à des virements quotidiens.
 6. **Premiers reversements à la main**, petits montants, depuis *Administration → Paiements* ;
    vérifier la réception avec le gérant. Ensuite seulement, si souhaité :
    `REVERSEMENTS_AUTOMATIQUES=1`.
@@ -90,6 +116,7 @@ l'application »). Les paiements concernés ne repartent plus.
 | `commission_taux` | 0,10 | Commission MyKlinTown (prélevée sur la part du précollecteur). |
 | `reversement_delai_heures` | 24 | Délai entre la confirmation d'un paiement et son reversement. |
 | `reversement_minimum_fcfa` | 1 000 | Minimum d'un reversement par Notch Pay (pas pour un virement noté à la main). |
+| `reversement_plafond_fcfa` | 500 000 | Maximum d'un virement (plafond Notch Pay du canal Mobile Money) : les paiements les plus anciens partent d'abord, le reste avec le reversement suivant. |
 
 ## Décisions encore ouvertes
 

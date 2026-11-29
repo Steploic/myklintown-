@@ -133,6 +133,55 @@ describe('Notch Pay : envoyer un virement', () => {
     expect(appels).toHaveLength(0);
   });
 
+  // Réponses relevées telles quelles dans le bac à sable Notch Pay le 29/11/2026.
+  it('référence déjà prise (422) : Notch Pay connaît déjà ce virement, c’est un DOUTE, jamais un échec', async () => {
+    reponses.push(json(422, {
+      code: '422', status: 'Unprocessable Content', message: 'The reference has already been taken.',
+      errors: { reference: ['The reference has already been taken.'] },
+    }));
+    const e = await notchPay.virer({ ...demande, beneficiaire: 'bn.test_1' }).catch((x) => x);
+    expect(e).toBeInstanceOf(ErreurFournisseur);
+    expect(e).toMatchObject({ ambigu: true });
+  });
+
+  it('autre refus 422 sur le virement (champ manquant) : refus net', async () => {
+    reponses.push(json(422, { message: 'The description field is required.', errors: { description: ['The description field is required.'] } }));
+    expect(await notchPay.virer({ ...demande, beneficiaire: 'bn.test_1' }).catch((x) => x)).toMatchObject({ ambigu: false });
+  });
+
+  it('403 (adresse IP non déclarée chez Notch Pay) : refus net, avec la marche à suivre', async () => {
+    reponses.push(json(403, { code: '403', status: 'Forbidden' }));
+    const e = await notchPay.virer({ ...demande, beneficiaire: 'bn.test_1' }).catch((x) => x);
+    expect(e).toMatchObject({ ambigu: false });
+    expect(e.message).toMatch(/adresse IP/);
+    expect(e.message).toMatch(/tableau de bord Notch Pay/);
+  });
+
+  it('réseau fermé aux virements (Orange, 422 sur le canal) : refus net, message clair', async () => {
+    reponses.push(json(422, { code: '422', message: 'The selected channel is invalid.', errors: { channel: ['The selected channel is invalid.'] } }));
+    const e = await notchPay.virer(demande).catch((x) => x);
+    expect(e).toMatchObject({ ambigu: false });
+    expect(e.message).toMatch(/ne verse pas vers Orange Money/);
+    expect(appels.every((a) => !a.url.endsWith('/transfers'))).toBe(true);
+  });
+
+  it('réponses réelles du bac à sable : bénéficiaire bn.…, virement « processing » suivi par trf.…', async () => {
+    reponses.push(
+      json(201, { code: 201, message: 'Beneficiary created successfully', beneficiary: { id: 'bn.test_COYd2pIoFWNoqsT8' }, recipient: { id: 'bn.test_COYd2pIoFWNoqsT8' } }),
+      json(201, {
+        status: 'Accepted', message: 'Transfer initialized', code: 201,
+        transfer: { amount: 100, amounts: { total: 100, currency: 'XAF', fee: 0 }, beneficiary: 'bn.test_COYd2pIoFWNoqsT8',
+          reference: 'trf.test_Icz1r3UcRyP4g0jVcKy31YUzZhQ1JFLZ', trxref: 'MKVTEST1', merchant_reference: 'MKVTEST1', status: 'processing' },
+      }),
+      json(200, { status: 'OK', code: 200, transfer: { reference: 'trf.test_Icz1r3UcRyP4g0jVcKy31YUzZhQ1JFLZ', status: 'complete' } }),
+    );
+    const r = await notchPay.virer({ ...demande, canal: 'cm.mtn', telephone: '+237670000000' });
+    expect(r).toEqual({ fournisseurReference: 'trf.test_Icz1r3UcRyP4g0jVcKy31YUzZhQ1JFLZ', statut: 'envoye', beneficiaire: 'bn.test_COYd2pIoFWNoqsT8' });
+    expect(await notchPay.statutVirement(r.fournisseurReference)).toEqual({ statut: 'reussi' });
+    expect(appels[2]!.url).toBe('https://api.notchpay.co/transfers/trf.test_Icz1r3UcRyP4g0jVcKy31YUzZhQ1JFLZ');
+    expect(statutVirementDepuisNotchPay('failed')).toBe('echoue');
+  });
+
   it('statut d’un virement : GET /transfers/{référence}, clé privée', async () => {
     reponses.push(json(200, { transfer: { reference: 'trf_1', status: 'sent' } }));
     expect(await notchPay.statutVirement('trf_1')).toEqual({ statut: 'envoye' });
