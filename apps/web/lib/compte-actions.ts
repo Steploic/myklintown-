@@ -62,6 +62,10 @@ export async function rattacherCompteAction(_p: ActionState, fd: FormData): Prom
   // Depuis 20261113000021, un essai refusé ne lève plus d'erreur (sa trace doit
   // rester, pour limiter les essais) : la base renvoie NULL.
   if (!data) return { error: 'Code ou téléphone incorrect. Vérifiez votre étiquette, ou demandez à votre précollecteur.' };
+  // Le ménage avait aussi demandé un devis (liste d'attente) : il a maintenant
+  // son précollecteur, la demande est retirée pour ne plus s'afficher aux
+  // autres. Sans demande en cours, la base répond « Aucune demande » : ignoré.
+  await rpc(supabase, 'annuler_demande_devis');
   revalidatePath('/citoyen', 'layout');
   redirect('/citoyen?rattache=1');
 }

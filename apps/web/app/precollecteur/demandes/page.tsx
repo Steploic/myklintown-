@@ -50,7 +50,12 @@ export default async function DemandesPage({ searchParams }: { searchParams: Pro
       {verifie && !devisOuverts && (
         <p className="mb-4 flex items-start gap-2 rounded-xl border border-brand-blue/20 bg-brand-blue/5 px-4 py-3 text-body-sm text-brand-blue">
           <Hourglass size={18} className="mt-0.5 shrink-0" />
-          Liste d’attente jusqu’au lancement officiel : vous voyez les demandes de votre secteur et vous pourrez proposer votre tarif dès l’ouverture des devis.
+          <span>
+            Liste d’attente jusqu’au lancement officiel : vous voyez les demandes de votre secteur et vous pourrez proposer votre tarif dès l’ouverture des devis.
+            {' '}En attendant, si un ménage vous contacte directement, inscrivez-le vous-même (
+            <Link href="/precollecteur/clients/nouveau" className="font-semibold underline">Nouveau client</Link>
+            ) et donnez-lui son code client « MKT- » : il retrouve son abonnement dans son compte.
+          </span>
         </p>
       )}
 
