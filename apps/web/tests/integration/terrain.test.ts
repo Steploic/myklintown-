@@ -45,13 +45,18 @@ describe('tournées et passages', () => {
     expect((await A.sb.from('collectes').insert({ entreprise_id: A.entrepriseId, tournee_id: tourneeId, client_id: clientId })).error).toBeNull();
     expect((await A.sb.from('collectes').insert({ entreprise_id: A.entrepriseId, tournee_id: tourneeId, client_id: clientId })).error).toBeTruthy();
   });
-  it('réalisé puis annulé puis non réalisé avec motif', async () => {
+  it('non réalisé avec motif puis remis à prévu, par le pointage de terrain', async () => {
     const { data } = await A.sb.from('collectes').select('id').eq('tournee_id', tourneeId).eq('client_id', clientId).single();
     const id = data!.id;
-    await A.sb.from('collectes').update({ statut: 'realisee', realisee_at: new Date().toISOString() }).eq('id', id);
-    await A.sb.from('collectes').update({ statut: 'prevue', realisee_at: null }).eq('id', id);
-    const r = await A.sb.from('collectes').update({ statut: 'non_realisee', motif: 'Client absent' }).eq('id', id).select('statut, motif').single();
+    expect((await A.sb.rpc('pointer_passage', { p_collecte: id, p_statut: 'non_realisee', p_motif: 'Client absent' })).error).toBeNull();
+    const r = await A.sb.from('collectes').select('statut, motif').eq('id', id).single();
     expect(r.data).toEqual({ statut: 'non_realisee', motif: 'Client absent' });
+    expect((await A.sb.rpc('pointer_passage', { p_collecte: id, p_statut: 'prevue' })).error).toBeNull();
+  });
+  it('un passage ne se déclare ni ne s’antidate en direct (migration 0031)', async () => {
+    const { data } = await A.sb.from('collectes').select('id').eq('tournee_id', tourneeId).eq('client_id', clientId).single();
+    const r = await A.sb.from('collectes').update({ statut: 'realisee', realisee_at: '2026-01-01T09:30:00Z' }).eq('id', data!.id);
+    expect(r.error).toBeTruthy();
   });
   it('refuse un statut de passage inconnu', async () => {
     const { data } = await A.sb.from('collectes').select('id').eq('tournee_id', tourneeId).single();

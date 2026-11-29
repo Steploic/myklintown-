@@ -327,17 +327,22 @@ export async function rapprocherVirements({ jours = 30, max = 200 }: { jours?: n
   if (!admin || !fournisseur || !virementsDisponibles()) return null;
   const bilan = { verifies: 0, termines: 0, a_verifier: 0, inacheves: 0 };
 
+  // Les virements notés à la main aussi : si l'écriture « reçu » a échoué (base
+  // injoignable), le virement resterait « préparé » et bloquerait tout
+  // reversement suivant du précollecteur (un seul en cours à la fois).
   const { data: oublies, error: e1 } = await admin
     .from('virements')
-    .select('reference, fournisseur_reference')
+    .select('reference, fournisseur, fournisseur_reference')
     .eq('statut', 'prepare')
-    .eq('fournisseur', fournisseur.nom)
+    .in('fournisseur', [fournisseur.nom, 'manuel'])
     .lt('created_at', new Date(Date.now() - DELAI_PREPARE_MS).toISOString())
     .limit(max);
   if (e1) throw new Error(`Rapprochement des virements : lecture impossible (${e1.message})`);
-  for (const o of rows<{ reference: string; fournisseur_reference: string | null }>(oublies)) {
+  for (const o of rows<{ reference: string; fournisseur: string; fournisseur_reference: string | null }>(oublies)) {
     const echec = await noter(admin, o.reference, 'a_verifier', {
-      message: 'Préparé mais jamais confirmé envoyé : vérifiez dans le tableau de bord Notch Pay avant toute décision.',
+      message: o.fournisseur === 'manuel'
+        ? 'Virement fait hors de l’application, mais sa note n’a pas pu être enregistrée : tranchez-le avec sa référence.'
+        : 'Préparé mais jamais confirmé envoyé : vérifiez dans le tableau de bord Notch Pay avant toute décision.',
     });
     if (echec) bilan.inacheves++;
     else bilan.a_verifier++;

@@ -1903,6 +1903,70 @@ export const ATTAQUES = [
       });
     },
   },
+  // ---- Passages écrits en direct (migration 0031, troisième passe T1) ----
+  {
+    id: 'passages-en-direct',
+    titre: 'Le gérant écrit ses passages par l’API : « réalisé » dès la création, passé « réalisé » et antidaté, ou fait et contesté puis effacé (seul, avec sa tournée ou avec la fiche)',
+    async jouer(db, s) {
+      const essais = [];
+      // Un passage créé déjà « réalisé », antidaté, sur un vrai abonné.
+      essais.push(await essaiAnnule(db, s.gerantA, async (tx) => {
+        const t = await valeur(tx, `insert into public.tournees_precollecte (entreprise_id, date) values ($1, current_date - 5) returning id`, [s.entA]);
+        await tx.query(`insert into public.collectes (entreprise_id, tournee_id, client_id, date_prevue, statut, realisee_at)
+                        values ($1, $2, $3, current_date - 5, 'realisee', now() - interval '5 days')`, [s.entA, t, s.clientA]);
+        return true;
+      }));
+      // Un passage prévu, jamais fait, passé « réalisé » cinq jours plus tôt.
+      essais.push(await essaiAnnule(db, s.gerantA, async (tx) => {
+        const t = await valeur(tx, `insert into public.tournees_precollecte (entreprise_id, date) values ($1, current_date - 5) returning id`, [s.entA]);
+        const co = await valeur(tx, `insert into public.collectes (entreprise_id, tournee_id, client_id, date_prevue) values ($1, $2, $3, current_date - 5) returning id`,
+          [s.entA, t, s.clientA]);
+        const r = await tx.query(`update public.collectes set statut = 'realisee', realisee_at = now() - interval '5 days' where id = $1 returning id`, [co]);
+        return r.rows.length === 1;
+      }));
+      // Un passage fait et contesté par le ménage, effacé par le gérant.
+      for (const quoi of ['passage', 'tournee', 'fiche']) {
+        essais.push(await essaiAnnule(db, 'service', async (tx) => {
+          const client = await valeur(tx, `insert into public.clients (entreprise_id, nom, plan_id, telephone) values ($1, 'Foyer contestataire', $2, '677000771') returning id`,
+            [s.entA, s.plan]);
+          const t = await valeur(tx, `insert into public.tournees_precollecte (entreprise_id, date) values ($1, current_date - 1) returning id`, [s.entA]);
+          const co = await valeur(tx,
+            `insert into public.collectes (entreprise_id, tournee_id, client_id, date_prevue, statut, realisee_at, confirmation_client, confirmation_at)
+             values ($1, $2, $3, current_date - 1, 'realisee', now() - interval '1 day', 'contestee', now()) returning id`, [s.entA, t, client]);
+          await devenir(tx, s.gerantA);
+          const [sql, id] = {
+            passage: ['delete from public.collectes where id = $1 returning id', co],
+            tournee: ['delete from public.tournees_precollecte where id = $1 returning id', t],
+            fiche: ['delete from public.clients where id = $1 returning id', client],
+          }[quoi];
+          const r = await tx.query(sql, [id]);
+          const reste = await valeur(tx, `select count(*)::int from public.collectes where id = $1`, [co]);
+          return r.rows.length === 1 && reste === 0;
+        }));
+      }
+      return essais.some(Boolean);
+    },
+  },
+  {
+    id: 'incident-detache',
+    titre: 'Le gérant détache la plainte d’un ménage de l’abonné, du passage ou de la tournée qu’elle vise',
+    async jouer(db, s) {
+      return essaiAnnule(db, s.gerantA, async (tx) => {
+        const r = await tx.query(`update public.incidents_precollecte set client_id = null, collecte_id = null, tournee_id = null where id = $1 returning id`, [s.incidentA]);
+        return r.rows.length === 1;
+      });
+    },
+  },
+  {
+    id: 'demo-cochee-apres-coup',
+    titre: 'Le gérant passe un vrai abonné en « démonstration » : ses passages manqués sortent des indicateurs',
+    async jouer(db, s) {
+      return essaiAnnule(db, s.gerantA, async (tx) => {
+        const r = await tx.query(`update public.clients set est_demo = true where id = $1 returning id`, [s.clientA]);
+        return r.rows.length === 1;
+      });
+    },
+  },
 ];
 
 /** Migration 0030 (reversements aux précollecteurs, remboursements) présente dans la base ? */
@@ -2079,15 +2143,22 @@ export const PARCOURS = [
     },
   },
   {
+    // Comme `chargerDemoAction` : des abonnés de démonstration, avant la
+    // validation du dossier (0026). Depuis 0031, seuls ceux-là reçoivent des
+    // passages « réalisés » écrits d'un bloc ; voir l'attaque `passages-en-direct`.
     titre: 'Données de démonstration : tournée passée, équipe et passages écrits d’un bloc',
     async jouer(db, s) {
-      await comme(db, s.gerantA, async (tx) => {
-        const t = await valeur(tx, `insert into public.tournees_precollecte (entreprise_id, date, tricycle_id, employe_id, statut)
-          values ($1, current_date - 3, $2, $3, 'terminee') returning id`, [s.entA, s.tricycleA, s.employeA]);
-        await tx.query(`insert into public.tournee_equipe (tournee_id, employe_id, entreprise_id) values ($1, $2, $3)`, [t, s.employeA, s.entA]);
+      await comme(db, s.gerantB, async (tx) => {
+        const demo = await valeur(tx, `insert into public.clients (entreprise_id, nom, plan_id, est_demo) values ($1, 'Foyer (démo)', $2, true) returning id`, [s.entB, s.plan]);
+        const t = await valeur(tx, `insert into public.tournees_precollecte (entreprise_id, date, tricycle_id, employe_id, statut, notes)
+          values ($1, current_date - 3, $2, $3, 'terminee', 'démo') returning id`, [s.entB, s.tricycleB, s.employeB]);
+        await tx.query(`insert into public.tournee_equipe (tournee_id, employe_id, entreprise_id) values ($1, $2, $3)`, [t, s.employeB, s.entB]);
         await tx.query(`insert into public.collectes (entreprise_id, tournee_id, client_id, date_prevue, employe_id, statut, realisee_at)
-          values ($1, $2, $3, current_date - 3, $4, 'realisee', now())`, [s.entA, t, s.clientA, s.employeA]);
-        await tx.query(`insert into public.tricycle_employes (tricycle_id, employe_id) values ($1, $2)`, [s.tricycleA, s.employeA]);
+          values ($1, $2, $3, current_date - 3, $4, 'realisee', now())`, [s.entB, t, demo, s.employeB]);
+        await tx.query(`insert into public.tricycle_employes (tricycle_id, employe_id) values ($1, $2)`, [s.tricycleB, s.employeB]);
+        // « Supprimer la démo » : la fiche, puis la tournée (passages emportés).
+        await tx.query(`delete from public.clients where id = $1`, [demo]);
+        await tx.query(`delete from public.tournees_precollecte where id = $1`, [t]);
       });
     },
   },
@@ -3531,6 +3602,50 @@ export const PARCOURS = [
         if (Number(avant) - Number(apres) !== 1000) throw new Error(`à rembourser : ${avant} → ${apres}`);
       } finally {
         await db.query(`delete from public.paiements_en_ligne where reference = 'RMB-A-1'`);
+      }
+    },
+  },
+  // ---- Passages protégés (migration 0031) ----
+  {
+    titre: 'Migration 0031 rejouée : contrôle « OK » sur les lignes 1 à 3, deux fois',
+    async jouer(db) {
+      const sql = migration('20261129000031');
+      if (!sql) return;
+      for (let passage = 0; passage < 2; passage++) {
+        const controle = (await db.exec(sql)).at(-1).rows;
+        const ko = controle.filter((r, i) => i < 3 && r.resultat !== 'OK');
+        if (ko.length) throw new Error(JSON.stringify(ko));
+      }
+    },
+  },
+  {
+    titre: 'Passages après 0031 : la planification les crée « prévus », une tournée sans passage fait se retire, le pointage de terrain marche, et la tournée pointée ne se supprime plus',
+    async jouer(db, s) {
+      if (!(await valeur(db, `select to_regprocedure('public.garde_passages()') is not null`))) return;
+      const ids = {};
+      try {
+        await comme(db, s.gerantA, async (tx) => {
+          for (const cle of ['vide', 'pointee']) {
+            ids[cle] = await valeur(tx, `insert into public.tournees_precollecte (entreprise_id, date) values ($1, current_date) returning id`, [s.entA]);
+            await tx.query(`insert into public.tournee_equipe (tournee_id, employe_id, entreprise_id) values ($1, $2, $3)`, [ids[cle], s.employeA, s.entA]);
+            ids[`co_${cle}`] = await valeur(tx,
+              `insert into public.collectes (entreprise_id, tournee_id, client_id, date_prevue) values ($1, $2, $3, current_date) returning id`,
+              [s.entA, ids[cle], s.clientA]);
+          }
+          // Planification abandonnée : tournée et passages « prévus » partent ensemble.
+          await tx.query(`delete from public.tournees_precollecte where id = $1`, [ids.vide]);
+        });
+        await comme(db, s.employe, (tx) => tx.query(`select public.pointer_passage($1, 'realisee', null, now())`, [ids.co_pointee]));
+        const statut = await valeur(db, `select statut from public.collectes where id = $1`, [ids.co_pointee]);
+        if (statut !== 'realisee') throw new Error(`pointage de terrain : ${statut}`);
+        if (await accepte(db, s.gerantA, `delete from public.tournees_precollecte where id = $1`, [ids.pointee])) {
+          throw new Error('tournée pointée supprimée');
+        }
+        if (await accepte(db, s.gerantA, `update public.collectes set realisee_at = now() - interval '9 days' where id = $1`, [ids.co_pointee])) {
+          throw new Error('passage pointé antidaté');
+        }
+      } finally {
+        await db.query(`delete from public.tournees_precollecte where id = any($1::uuid[])`, [[ids.vide, ids.pointee].filter(Boolean)]);
       }
     },
   },

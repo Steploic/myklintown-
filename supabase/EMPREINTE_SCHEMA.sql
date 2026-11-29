@@ -17,9 +17,9 @@
 --     des écarts : elles servent à l'analyse.
 --
 -- Fichier GÉNÉRÉ par supabase/tests-securite/empreinte.mjs à partir des
--- migrations du dépôt (dernière : 20261129000030_reversements_remboursements). Ne pas le modifier à la main :
+-- migrations du dépôt (dernière : 20261129000031_passages_proteges). Ne pas le modifier à la main :
 -- après toute nouvelle migration, `npm run empreinte` dans supabase/tests-securite.
--- Empreinte attendue : 150 fonctions, 59 tables, 111 politiques, 70 déclencheurs, 150 index, 321 contraintes, 23 types, 3 stockages.
+-- Empreinte attendue : 152 fonctions, 59 tables, 111 politiques, 74 déclencheurs, 150 index, 321 contraintes, 23 types, 3 stockages.
 -- =============================================================================
 with attendu (categorie, objet, valeur, migration) as (
   values
@@ -352,6 +352,7 @@ with attendu (categorie, objet, valeur, migration) as (
     ('déclencheur', 'public.camions · camions_updated_at', 'set_updated_at|type=19|etat=O|colonnes=-|args=d41d8cd9', '20260526000001_init'),
     ('déclencheur', 'public.clients · clients_colonnes_systeme', 'garde_colonnes_systeme|type=19|etat=O|colonnes=-|args=350e9e32', '20261019000014_charte_facture_conforme'),
     ('déclencheur', 'public.clients · clients_demo_avant_validation', 'clients_demo_avant_validation|type=7|etat=O|colonnes=-|args=d41d8cd9', '20261118000026_quartiers_signalements_demo'),
+    ('déclencheur', 'public.clients · clients_garde_passages', 'garde_suppression_avec_passages|type=11|etat=O|colonnes=-|args=d41d8cd9', '20261129000031_passages_proteges'),
     ('déclencheur', 'public.clients · clients_insertion_systeme', 'garde_insertion_systeme|type=7|etat=O|colonnes=-|args=07027028', '20261114000022_liste_attente_gardes_creation'),
     ('déclencheur', 'public.clients · clients_notes_deplacer', 'clients_notes_deplacer|type=21|etat=O|colonnes=notes|args=d41d8cd9', '20261117000025_notes_internes_clients'),
     ('déclencheur', 'public.clients · clients_suppression', 'clients_suppression|type=11|etat=O|colonnes=-|args=d41d8cd9', '20261019000014_charte_facture_conforme'),
@@ -360,6 +361,7 @@ with attendu (categorie, objet, valeur, migration) as (
     ('déclencheur', 'public.clients_notes · clients_notes_updated_at', 'set_updated_at|type=19|etat=O|colonnes=-|args=d41d8cd9', '20261117000025_notes_internes_clients'),
     ('déclencheur', 'public.collectes · collectes_coherence_entreprise', 'verifier_coherence_entreprise|type=23|etat=O|colonnes=-|args=d41d8cd9', '20261011000009_audit_securite'),
     ('déclencheur', 'public.collectes · collectes_colonnes_systeme', 'garde_colonnes_systeme|type=19|etat=O|colonnes=-|args=2d1811c6', '20261011000009_audit_securite'),
+    ('déclencheur', 'public.collectes · collectes_garde_passages', 'garde_passages|type=31|etat=O|colonnes=-|args=d41d8cd9', '20261129000031_passages_proteges'),
     ('déclencheur', 'public.collectes · collectes_insertion_systeme', 'garde_insertion_systeme|type=7|etat=O|colonnes=-|args=222953c0', '20261114000022_liste_attente_gardes_creation'),
     ('déclencheur', 'public.collectes · collectes_refus_systeme', 'garde_colonnes_systeme|type=19|etat=O|colonnes=-|args=b76c8404', '20261019000013_delai_grace_blocage'),
     ('déclencheur', 'public.couts_exploitation · couts_exploitation_colonnes_systeme', 'garde_colonnes_systeme|type=19|etat=O|colonnes=-|args=f525b0f8', '20261013000011_indicateurs_pilote'),
@@ -385,6 +387,7 @@ with attendu (categorie, objet, valeur, migration) as (
     ('déclencheur', 'public.factures · factures_inalterable', 'factures_inalterable|type=19|etat=O|colonnes=-|args=d41d8cd9', '20261019000014_charte_facture_conforme'),
     ('déclencheur', 'public.factures · factures_suppression', 'factures_suppression|type=11|etat=O|colonnes=-|args=d41d8cd9', '20261019000014_charte_facture_conforme'),
     ('déclencheur', 'public.incidents_precollecte · incidents_colonnes_systeme', 'garde_colonnes_systeme|type=19|etat=O|colonnes=-|args=c0cd03cb', '20261011000009_audit_securite'),
+    ('déclencheur', 'public.incidents_precollecte · incidents_liens_systeme', 'garde_colonnes_systeme|type=19|etat=O|colonnes=-|args=217bb304', '20261129000031_passages_proteges'),
     ('déclencheur', 'public.incidents_precollecte · incidents_precollecte_coherence_entreprise', 'verifier_coherence_entreprise|type=23|etat=O|colonnes=-|args=d41d8cd9', '20261011000009_audit_securite'),
     ('déclencheur', 'public.incidents_precollecte · incidents_resolution', 'horodater_resolution_incident|type=23|etat=O|colonnes=-|args=d41d8cd9', '20261013000011_indicateurs_pilote'),
     ('déclencheur', 'public.invitations_employe · invitations_employe_coherence_entreprise', 'verifier_coherence_entreprise|type=23|etat=O|colonnes=-|args=d41d8cd9', '20261011000009_audit_securite'),
@@ -409,6 +412,7 @@ with attendu (categorie, objet, valeur, migration) as (
     ('déclencheur', 'public.structures · structures_updated_at', 'set_updated_at|type=19|etat=O|colonnes=-|args=d41d8cd9', '20260526000001_init'),
     ('déclencheur', 'public.tournee_equipe · tournee_equipe_coherence_entreprise', 'verifier_coherence_entreprise|type=23|etat=O|colonnes=-|args=d41d8cd9', '20261011000009_audit_securite'),
     ('déclencheur', 'public.tournees · tournees_updated_at', 'set_updated_at|type=19|etat=O|colonnes=-|args=d41d8cd9', '20260526000001_init'),
+    ('déclencheur', 'public.tournees_precollecte · tournees_garde_passages', 'garde_suppression_avec_passages|type=11|etat=O|colonnes=-|args=d41d8cd9', '20261129000031_passages_proteges'),
     ('déclencheur', 'public.tournees_precollecte · tournees_precollecte_coherence_entreprise', 'verifier_coherence_entreprise|type=23|etat=O|colonnes=-|args=d41d8cd9', '20261011000009_audit_securite'),
     ('déclencheur', 'public.tricycle_employes · tricycle_employes_coherence', 'verifier_equipage_tricycle|type=23|etat=O|colonnes=-|args=d41d8cd9', '20261011000009_audit_securite'),
     ('déclencheur', 'public.zones · zones_affectation_auto', 'zone_affectee_a_son_precollecteur|type=21|etat=O|colonnes=entreprise_id|args=d41d8cd9', '20261126000027_sans_mairie'),
@@ -477,7 +481,9 @@ with attendu (categorie, objet, valeur, migration) as (
     ('fonction', 'garde_colonnes_systeme()', '46ef9999a3b7|invoker|search_path=public|anon=non|connecte=oui', '20261011000009_audit_securite'),
     ('fonction', 'garde_insertion_systeme()', '2f92330dcff6|invoker|search_path=public|anon=non|connecte=oui', '20261114000022_liste_attente_gardes_creation'),
     ('fonction', 'garde_paiement_entreprise()', 'abe7c3ca1216|definer|search_path=public|anon=non|connecte=oui', '20261011000009_audit_securite'),
+    ('fonction', 'garde_passages()', '8a73028b4094|invoker|search_path=public|anon=non|connecte=oui', '20261129000031_passages_proteges'),
     ('fonction', 'garde_statut_facture()', 'b03fb6e08228|invoker|search_path=public|anon=non|connecte=oui', '20261011000009_audit_securite'),
+    ('fonction', 'garde_suppression_avec_passages()', '78274b2ff011|invoker|search_path=public|anon=non|connecte=oui', '20261129000031_passages_proteges'),
     ('fonction', 'geom_zone(p_contour jsonb)', 'c7a48fead16e|invoker|search_path=public, extensions|anon=non|connecte=oui', '20261011000009_audit_securite'),
     ('fonction', 'guard_profile_role()', 'c57eb08c9832|definer|search_path=public|anon=non|connecte=oui', '20261011000009_audit_securite'),
     ('fonction', 'handle_new_user()', '82342566d383|definer|search_path=public|anon=non|connecte=oui', '20261019000015_nettoyage_demo_douala'),
@@ -1038,7 +1044,7 @@ infos (categorie, objet, detail) as (
 select etat, categorie, objet, migration, detail
 from (
   select 0 as rang, 'OK' as etat, 'synthèse' as categorie, 'aucun écart' as objet,
-         '20261129000030_reversements_remboursements' as migration,
+         '20261129000031_passages_proteges' as migration,
          (select count(*) from attendu)::text || ' objets conformes aux migrations' as detail
    where not exists (select 1 from ecarts)
   union all
