@@ -46,7 +46,7 @@ export async function demanderPaiementTourneeAction(clientId: string, canal: Can
   const supabase = await getSupabase();
   const user = await utilisateurCourant(supabase);
   if (!user) return { error: 'Session expirée : reconnectez-vous.' };
-  const { data: m } = await supabase.from('entreprise_membres').select('entreprise_id').eq('user_id', user.id).limit(1).maybeSingle();
+  const { data: m } = await supabase.from('entreprise_membres').select('entreprise_id').eq('user_id', user.id).order('created_at').limit(1).maybeSingle();
   const entreprise = row<{ entreprise_id: string }>(m)?.entreprise_id;
   if (!entreprise) return { error: 'Réservé à l’équipe du précollecteur.' };
   const { data } = await supabase
@@ -109,6 +109,8 @@ async function gerantConnecte() {
     .from('entreprise_membres')
     .select('entreprise_id, role_membre, entreprises(id, dossier_statut, statut)')
     .eq('user_id', user.id)
+    // Même entreprise que celle affichée (lib/precollecteur/context.ts).
+    .order('created_at')
     .limit(1)
     .maybeSingle();
   const m = row<{ role_membre: string; entreprises: { id: string; dossier_statut: string; statut: string } | null }>(data);
@@ -123,7 +125,8 @@ async function changerStatutPaiement(statut: 'actif' | 'inactif') {
   // et une entreprise non suspendue (revue du 10/11/2026 : un clic suffisait).
   if (statut === 'actif' && !precollecteurVerifie(ent)) redirect(`${PAGE_PAIEMENT}?erreur=${encodeURIComponent(DOSSIER_A_VALIDER)}`);
   const admin = clientService();
-  if (!admin || !paiementEnLigneDisponible()) redirect(`${PAGE_PAIEMENT}?erreur=${encodeURIComponent(PAIEMENT_INDISPONIBLE)}`);
+  // Fermer ne dépend pas du fournisseur : un gérant doit pouvoir fermer pendant une panne ou après le retrait des clés.
+  if (!admin || (statut === 'actif' && !paiementEnLigneDisponible())) redirect(`${PAGE_PAIEMENT}?erreur=${encodeURIComponent(PAIEMENT_INDISPONIBLE)}`);
   const { error } = await admin
     .from('entreprises')
     .update({ paiement_statut: statut, paiement_maj_at: new Date().toISOString() })

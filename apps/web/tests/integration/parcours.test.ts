@@ -12,6 +12,7 @@ import {
   compte,
   JPEG_1PX,
   mairie,
+  passagesFaitsDeTest,
   plans,
   POINT_EN_MER,
   precollecteur,
@@ -98,8 +99,11 @@ describe('rattachement d’un ménage à sa fiche (code + téléphone)', () => {
     let collecteAutre: string;
     beforeAll(async () => {
       const t = await A.sb.from('tournees_precollecte').insert({ entreprise_id: A.entrepriseId }).select('id').single();
-      const c1 = await A.sb.from('collectes').insert({ entreprise_id: A.entrepriseId, tournee_id: t.data!.id, client_id: fiche.id, statut: 'realisee', realisee_at: new Date().toISOString() }).select('id').single();
-      collecteA = c1.data!.id;
+      // Passage déjà fait : préparé par la clé de test (migration 0031, le gérant ne l'écrit plus en direct).
+      const [c1] = await passagesFaitsDeTest([
+        { entreprise_id: A.entrepriseId, tournee_id: t.data!.id, client_id: fiche.id, statut: 'realisee', realisee_at: new Date().toISOString() },
+      ]);
+      collecteA = c1!.id;
       const voisin = await A.sb.from('clients').select('id').eq('nom', 'Voisin').single();
       const c2 = await A.sb.from('collectes').insert({ entreprise_id: A.entrepriseId, tournee_id: t.data!.id, client_id: voisin.data!.id }).select('id').single();
       collecteAutre = c2.data!.id;

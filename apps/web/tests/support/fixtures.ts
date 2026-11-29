@@ -194,6 +194,17 @@ function serviceBaseDeTest(): SupabaseClient {
   return createClient(SUPABASE_URL, cle, { auth: { persistSession: false, autoRefreshToken: false } });
 }
 
+/**
+ * Passages déjà faits (ou datés d'avant hier), pour PRÉPARER un test. Depuis la
+ * migration 0031, le gérant ne les écrit plus en direct : ils se déclarent sur
+ * le terrain (scan, pointage). Clé secrète du projet de TEST seulement.
+ */
+export async function passagesFaitsDeTest(lignes: Record<string, unknown>[]): Promise<{ id: string }[]> {
+  const { data, error } = await serviceBaseDeTest().from('collectes').insert(lignes).select('id');
+  if (error) throw new Error(`Passages de test : ${error.message}`);
+  return (data ?? []) as { id: string }[];
+}
+
 async function creerSurBaseDeTest(email: string, motDePasse: string, metadonnees: Record<string, string>) {
   const admin = serviceBaseDeTest().auth.admin;
   const r = await admin.createUser({ email, password: motDePasse, email_confirm: true, user_metadata: metadonnees });

@@ -4,7 +4,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { avecCommunesMairie, compte, identifiants, iso, mairie, plans, precollecteur } from '../../apps/web/tests/support/fixtures';
+import { avecCommunesMairie, compte, identifiants, iso, mairie, passagesFaitsDeTest, plans, precollecteur } from '../../apps/web/tests/support/fixtures';
 import { genererVideoQr } from '../../apps/web/tests/support/y4m';
 
 export const CODE_SCAN = 'MKT-E2E0SCAN';
@@ -54,7 +54,8 @@ export default async function globalSetup() {
   const passage = (tid: string, cid: string, jour: number) => ({
     entreprise_id: e, tournee_id: tid, client_id: cid, date_prevue: iso(jour), statut: 'realisee', realisee_at: new Date().toISOString(),
   });
-  await exiger('passages', () => A.sb.from('collectes').insert([passage(t.id, lien.id, -1), passage(t2.id, lien.id, -4), passage(t.id, scan.id, -1)]).select('id'));
+  // Passages d'hier et d'il y a 4 jours : préparés par la clé de la base de test, le gérant ne les écrit plus en direct (migration 0031).
+  await passagesFaitsDeTest([passage(t.id, lien.id, -1), passage(t2.id, lien.id, -4), passage(t.id, scan.id, -1)]);
   await facture('facture de la fiche à rattacher', { client_id: lien.id, periode_debut: iso(0), periode_fin: iso(29), echeance: iso(7) });
 
   // Comptes utilisés par les tests (créés au besoin).

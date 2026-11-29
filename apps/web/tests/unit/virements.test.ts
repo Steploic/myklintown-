@@ -245,9 +245,12 @@ describe('suivi : notification, vérification, rapprochement', () => {
       virement({ reference: 'MKVRECENT', statut: 'prepare', created_at: ilYA(2 * MINUTE) }),
       virement({ reference: 'MKVENCOURS', statut: 'envoye', fournisseur_reference: 'trf_3', created_at: ilYA(60 * MINUTE) }),
       virement({ reference: 'MKVDOUTE', statut: 'a_verifier', fournisseur_reference: null, created_at: ilYA(60 * MINUTE) }),
+      // Noté à la main, mais l'écriture « reçu » a échoué : il bloquerait les reversements suivants.
+      virement({ reference: 'MKVMANUEL', fournisseur: 'manuel', statut: 'prepare', created_at: ilYA(30 * MINUTE) }),
     );
-    expect(await v.rapprocherVirements()).toEqual({ verifies: 1, termines: 1, a_verifier: 1, inacheves: 0 });
+    expect(await v.rapprocherVirements()).toEqual({ verifies: 1, termines: 1, a_verifier: 2, inacheves: 0 });
     expect(ligne('MKVOUBLIE').statut).toBe('a_verifier');
+    expect(ligne('MKVMANUEL')).toMatchObject({ statut: 'a_verifier', message: expect.stringMatching(/hors de l’application/) });
     expect(ligne('MKVRECENT').statut).toBe('prepare');
     expect(ligne('MKVENCOURS').statut).toBe('reussi');
     expect(ligne('MKVDOUTE').statut).toBe('a_verifier');
