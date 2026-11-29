@@ -7,10 +7,13 @@ import { createHmac } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const service = vi.hoisted(() => ({ traiterNotification: vi.fn(), rapprocherPaiements: vi.fn() }));
+const virements = vi.hoisted(() => ({ rapprocherVirements: vi.fn(), reversementsAutomatiques: vi.fn() }));
 vi.mock('@/lib/paiement/service', () => service);
+vi.mock('@/lib/paiement/virements', () => virements);
 
 const { POST } = await import('@/app/api/paiements/notchpay/route');
 const { GET } = await import('@/app/api/paiements/rapprochement/route');
+const { GET: reverser } = await import('@/app/api/paiements/reversements/route');
 
 const CLE = 'cle-de-signature-test';
 const notification = (corps: string, signature = createHmac('sha256', CLE).update(corps).digest('hex')) =>
@@ -20,6 +23,8 @@ const corps = JSON.stringify({ type: 'payment.complete', data: { trxref: 'MKT1',
 beforeEach(() => {
   service.traiterNotification.mockReset();
   service.rapprocherPaiements.mockReset();
+  virements.rapprocherVirements.mockReset().mockResolvedValue(null);
+  virements.reversementsAutomatiques.mockReset();
 });
 afterEach(() => vi.unstubAllEnvs());
 
@@ -75,6 +80,56 @@ describe('rapprochement quotidien (tâche planifiée de Vercel)', () => {
 
     vi.spyOn(console, 'error').mockImplementation(() => {});
     service.rapprocherPaiements.mockRejectedValue(new Error('base injoignable'));
+    expect((await appel('Bearer secret-du-planificateur')).status).toBe(500);
+  });
+});
+
+describe('rapprochement : les virements aussi', () => {
+  const appel = () =>
+    GET(new Request('http://test/api/paiements/rapprochement', { headers: { authorization: 'Bearer secret-du-planificateur' } }));
+
+  it('bilan des virements joint ; un virement inachevé fait échouer la tâche', async () => {
+    vi.stubEnv('CRON_SECRET', 'secret-du-planificateur');
+    service.rapprocherPaiements.mockResolvedValue({ verifies: 0, enregistres: 0, inacheves: 0 });
+    virements.rapprocherVirements.mockResolvedValue({ verifies: 2, termines: 1, a_verifier: 1, inacheves: 0 });
+    const r = await appel();
+    expect(r.status).toBe(200);
+    expect(await r.json()).toMatchObject({ ok: true, virements: { verifies: 2, termines: 1, a_verifier: 1 } });
+    virements.rapprocherVirements.mockResolvedValue({ verifies: 2, termines: 1, a_verifier: 0, inacheves: 1 });
+    expect((await appel()).status).toBe(500);
+  });
+});
+
+describe('reversements automatiques (tâche planifiée hebdomadaire)', () => {
+  const appel = (autorisation?: string) =>
+    reverser(new Request('http://test/api/paiements/reversements', { headers: autorisation ? { authorization: autorisation } : {} }));
+
+  it('fermé sans CRON_SECRET ni le bon jeton', async () => {
+    vi.stubEnv('CRON_SECRET', 'secret-du-planificateur');
+    vi.stubEnv('REVERSEMENTS_AUTOMATIQUES', '1');
+    expect((await appel()).status).toBe(401);
+    expect((await appel('Bearer autre')).status).toBe(401);
+    expect(virements.reversementsAutomatiques).not.toHaveBeenCalled();
+  });
+
+  it('sans l’interrupteur REVERSEMENTS_AUTOMATIQUES=1 : rien ne part', async () => {
+    vi.stubEnv('CRON_SECRET', 'secret-du-planificateur');
+    for (const valeur of ['', '0', 'oui']) {
+      vi.stubEnv('REVERSEMENTS_AUTOMATIQUES', valeur);
+      expect(await (await appel('Bearer secret-du-planificateur')).json()).toEqual({ ok: true, actif: false });
+    }
+    expect(virements.reversementsAutomatiques).not.toHaveBeenCalled();
+  });
+
+  it('allumé : bilan rendu ; un virement à vérifier ou échoué fait échouer la tâche (l’équipe regarde)', async () => {
+    vi.stubEnv('CRON_SECRET', 'secret-du-planificateur');
+    vi.stubEnv('REVERSEMENTS_AUTOMATIQUES', '1');
+    const bilan = { lances: 2, reussis: 1, en_cours: 1, a_verifier: 0, echoues: 0, restants: 0 };
+    virements.reversementsAutomatiques.mockResolvedValue(bilan);
+    const r = await appel('Bearer secret-du-planificateur');
+    expect(r.status).toBe(200);
+    expect(await r.json()).toEqual({ ok: true, actif: true, ...bilan });
+    virements.reversementsAutomatiques.mockResolvedValue({ ...bilan, a_verifier: 1 });
     expect((await appel('Bearer secret-du-planificateur')).status).toBe(500);
   });
 });

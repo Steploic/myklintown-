@@ -7,6 +7,7 @@ import { clientService } from '@/lib/supabase-service';
 import { estErreurReseau, MESSAGE_RESEAU } from '@/lib/format';
 import { actualiserPaiement, demarrerPaiement, PAIEMENT_INDISPONIBLE, paiementEnLigneDisponible } from './service';
 import { DOSSIER_A_VALIDER, precollecteurVerifie, type Canal, type StatutPaiementEnLigne } from './regles';
+import type { ActionState } from '@/lib/types';
 
 export interface ResultatDemande {
   reference?: string;
@@ -140,4 +141,29 @@ export async function activerPaiementEnLigneAction() {
 /** Le gérant le referme (les paiements déjà lancés suivent leur cours). */
 export async function desactiverPaiementEnLigneAction() {
   await changerStatutPaiement('inactif');
+}
+
+// -----------------------------------------------------------------------------
+// Numéro de reversement du précollecteur (migration 20261129000030)
+// -----------------------------------------------------------------------------
+
+/**
+ * Le gérant déclare (ou change) le numéro Mobile Money où il reçoit ses
+ * reversements. La base le remet « à vérifier » : l'équipe MyKlinTown appelle
+ * le gérant avant le premier virement vers ce numéro.
+ */
+export async function declarerCompteReversementAction(_p: ActionState, fd: FormData): Promise<ActionState> {
+  const supabase = await getSupabase();
+  const { data, error } = await rpc(supabase, 'declarer_compte_reversement', {
+    p_canal: String(fd.get('canal') ?? ''),
+    p_telephone: String(fd.get('telephone') ?? ''),
+    p_titulaire: String(fd.get('titulaire') ?? ''),
+  });
+  if (error) return { error: estErreurReseau(error) ? MESSAGE_RESEAU : error.message };
+  revalidatePath(PAGE_PAIEMENT);
+  return {
+    ok: data === 'valide'
+      ? 'Numéro inchangé : il reste vérifié.'
+      : 'Numéro enregistré. L’équipe MyKlinTown vous appelle pour le vérifier avant votre premier reversement.',
+  };
 }
