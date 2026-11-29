@@ -36,6 +36,18 @@ tableau de bord Notch Pay, puis tranche dans *Administration → Paiements* : «
 destinataire » (avec la référence Notch Pay) ou « Jamais parti ». Seul un refus net de Notch Pay
 (4xx) est noté « échoué » d'office.
 
+## Solde du compte Notch Pay
+
+*Administration → Paiements* lit le solde du compte (`GET /balance`, clé privée) à chaque
+affichage et le compare à ce que MyKlinTown doit : parts des précollecteurs pas encore
+reversées, trop-perçus à rembourser. « Il manque … » signale un écart (frais Notch Pay plus
+élevés que la commission, retrait fait hors de l'application, paiements encore en attente).
+
+Un solde lu prouve aussi que **les clés Live du déploiement sont acceptées**. Sinon, le
+message dit laquelle est refusée (relevé en sandbox le 29/11/2026) : 401 pour la clé
+publique, 406 pour la clé privée, 403 pour une adresse IP non déclarée. Le solde peut être
+négatif : en sandbox, des virements faits sans fonds l'ont mis à −500 FCFA.
+
 ## Qui fait quoi
 
 - **Gérant** (*Paiement en ligne → Vos reversements*) : déclare son numéro Mobile Money et le

@@ -5,7 +5,7 @@
  * vérifier par un humain, jamais renvoyé).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ErreurFournisseur, notchPay, simulation, virementsDisponibles } from '@/lib/paiement/fournisseur';
+import { ErreurFournisseur, lireSolde, notchPay, simulation, soldeNotchPay, virementsDisponibles } from '@/lib/paiement/fournisseur';
 import { referenceManuelle, statutVirementDepuisNotchPay } from '@/lib/paiement/regles';
 
 const BASE_PROD = 'https://xglomngvjsgbwobiwfqp.supabase.co';
@@ -207,5 +207,42 @@ describe('statuts et saisies', () => {
     expect(await simulation.virer({ ...demande, telephone: '+237677000002' }).catch((x) => x)).toMatchObject({ ambigu: false });
     expect(await simulation.virer({ ...demande, telephone: '+237677000003' }).catch((x) => x)).toMatchObject({ ambigu: true });
     expect((await simulation.virer({ ...demande, telephone: '+237677000004' })).statut).toBe('envoye');
+  });
+});
+
+// Solde du compte (Administration → Paiements). Réponses relevées en sandbox le 29/11/2026.
+describe('Notch Pay : solde du compte', () => {
+  it('lit la forme de la sandbox, celle de la documentation, et un solde négatif', () => {
+    expect(lireSolde({ reserved: 0, total: -500, pending: 0, credit: 0, available: -500, currency: 'XAF', environment: 'sandbox' }))
+      .toEqual({ disponible: -500, enAttente: 0 });
+    expect(lireSolde({ available: { XAF: 1_000_000, NGN: 5 }, pending: { XAF: 50_000 } })).toEqual({ disponible: 1_000_000, enAttente: 50_000 });
+    expect(lireSolde({ available: '2500', pending: '100' })).toEqual({ disponible: 2500, enAttente: 100 });
+    expect(lireSolde({ pending: 10 })).toBeNull();
+    expect(lireSolde(null)).toBeNull();
+  });
+
+  it('GET /balance avec la clé privée en X-Grant, délai court', async () => {
+    reponses.push(json(200, { code: 200, message: 'Balance retrieved', balance: { available: 12_500, pending: 3_500, currency: 'XAF' } }));
+    expect(await soldeNotchPay()).toEqual({ disponible: 12_500, enAttente: 3_500 });
+    expect(appels[0]!.url).toBe('https://api.notchpay.co/balance');
+    expect(appels[0]!.init.method).toBe('GET');
+    expect(entete(appels[0]!, 'X-Grant')).toBe('sk_test.privee');
+    expect(entete(appels[0]!, 'Authorization')).toBe('pk_test.publique');
+  });
+
+  it('clé refusée : dit laquelle (401 clé publique, 406 clé privée, 403 adresse IP)', async () => {
+    reponses.push(json(401, { code: '401', status: 'Unauthorized', message: 'Invalid API credentials' }));
+    expect((await soldeNotchPay().catch((e) => e)).message).toMatch(/401, clé publique \(NOTCHPAY_PUBLIC_KEY\) refusée/);
+    reponses.push(json(406, { code: '402', status: 'Not Acceptable', message: 'Invalid Private Key' }));
+    expect((await soldeNotchPay().catch((e) => e)).message).toMatch(/406, clé privée \(NOTCHPAY_PRIVATE_KEY\) refusée/);
+    reponses.push(json(403, { code: '403', status: 'Forbidden' }));
+    expect((await soldeNotchPay().catch((e) => e)).message).toMatch(/403, accès refusé : adresse IP/);
+  });
+
+  it('réponse illisible ou erreur du serveur : erreur explicite, jamais un solde inventé', async () => {
+    reponses.push(json(200, { code: 200, balance: {} }));
+    expect(await soldeNotchPay().catch((e) => e)).toBeInstanceOf(ErreurFournisseur);
+    reponses.push(json(502, {}));
+    expect((await soldeNotchPay().catch((e) => e)).message).toBe('Notch Pay a répondu 502');
   });
 });

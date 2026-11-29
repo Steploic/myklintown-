@@ -76,13 +76,16 @@ const API = 'https://api.notchpay.co';
  */
 class ErreurFournisseur extends Error {
   readonly ambigu: boolean;
-  constructor(message: string, { ambigu = false }: { ambigu?: boolean } = {}) {
+  /** Code HTTP de la réponse de Notch Pay, s'il y en a eu une. */
+  readonly statutHttp?: number;
+  constructor(message: string, { ambigu = false, statutHttp }: { ambigu?: boolean; statutHttp?: number } = {}) {
     super(message);
     this.ambigu = ambigu;
+    this.statutHttp = statutHttp;
   }
 }
 
-async function appel(chemin: string, init: { method: 'GET' | 'POST'; body?: unknown; prive?: boolean }) {
+async function appel(chemin: string, init: { method: 'GET' | 'POST'; body?: unknown; prive?: boolean; delaiMs?: number }) {
   const pk = process.env.NOTCHPAY_PUBLIC_KEY!;
   const entetes: Record<string, string> = { Authorization: pk, Accept: 'application/json' };
   if (init.body !== undefined) entetes['Content-Type'] = 'application/json';
@@ -94,7 +97,7 @@ async function appel(chemin: string, init: { method: 'GET' | 'POST'; body?: unkn
     method: init.method,
     headers: entetes,
     body: init.body === undefined ? undefined : JSON.stringify(init.body),
-    signal: AbortSignal.timeout(25_000),
+    signal: AbortSignal.timeout(init.delaiMs ?? 25_000),
     cache: 'no-store',
   });
   const json = (await r.json().catch(() => ({}))) as Record<string, unknown>;
@@ -104,19 +107,76 @@ async function appel(chemin: string, init: { method: 'GET' | 'POST'; body?: unkn
     // connaît DÉJÀ ce virement, qui a pu partir. Surtout pas « échoué », ce qui
     // libérerait ses paiements pour un second virement.
     if (r.status === 422 && referenceDejaPrise(json)) {
-      throw new ErreurFournisseur('Notch Pay connaît déjà cette référence de virement : il est peut-être parti.', { ambigu: true });
+      throw new ErreurFournisseur('Notch Pay connaît déjà cette référence de virement : il est peut-être parti.', { ambigu: true, statutHttp: 422 });
     }
     // Liste d'adresses IP : Notch Pay n'accepte les virements par API que depuis
     // les adresses déclarées (Settings → Developer → IPs). Rien n'est parti.
     if (r.status === 403 && init.prive) {
       throw new ErreurFournisseur(
         `Notch Pay refuse l'appel (403) : adresse IP du serveur non déclarée chez Notch Pay ? Rien n'est parti ; faites le virement depuis le tableau de bord Notch Pay, puis notez-le ici.`,
+        { statutHttp: 403 },
       );
     }
     // 5xx, 408 : la demande a pu être prise en compte malgré l'erreur.
-    throw new ErreurFournisseur(message, { ambigu: r.status >= 500 || r.status === 408 });
+    throw new ErreurFournisseur(message, { ambigu: r.status >= 500 || r.status === 408, statutHttp: r.status });
   }
   return json;
+}
+
+export interface SoldeCompte {
+  /** Utilisable tout de suite pour un virement (FCFA). */
+  disponible: number;
+  /** Encaissé mais pas encore disponible (FCFA). */
+  enAttente: number;
+}
+
+/** Montant entier en FCFA, ou undefined. */
+function montantFcfa(v: unknown): number | undefined {
+  const x = typeof v === 'string' && v.trim() !== '' ? Number(v) : v;
+  return typeof x === 'number' && Number.isFinite(x) ? Math.round(x) : undefined;
+}
+
+/**
+ * Solde renvoyé par `GET /balance`. Deux formes : celle relevée en sandbox le
+ * 29/11/2026 (`{ available: 0, pending: 0, total: 0, currency: 'XAF', … }`) et
+ * celle de la documentation (`{ available: { XAF: 1000 }, pending: { XAF: 0 } }`).
+ */
+export function lireSolde(balance: unknown): SoldeCompte | null {
+  if (!balance || typeof balance !== 'object') return null;
+  const b = balance as Record<string, unknown>;
+  const lire = (v: unknown) => montantFcfa(v) ?? (v && typeof v === 'object' ? montantFcfa((v as Record<string, unknown>).XAF) : undefined);
+  const disponible = lire(b.available);
+  if (disponible === undefined) return null;
+  return { disponible, enAttente: lire(b.pending) ?? 0 };
+}
+
+/**
+ * Solde du compte Notch Pay de MyKlinTown (clé privée en X-Grant). C'est aussi
+ * la preuve que les clés de ce déploiement sont acceptées par Notch Pay.
+ */
+export async function soldeNotchPay(): Promise<SoldeCompte> {
+  let r: Record<string, unknown>;
+  try {
+    r = await appel('/balance', { method: 'GET', prive: true, delaiMs: 8_000 });
+  } catch (e) {
+    // Réponses relevées en sandbox le 29/11/2026 : clé publique fausse → 401
+    // « Invalid API credentials » ; clé privée fausse → 406 « Invalid Private Key ».
+    const cause: Record<number, string> = {
+      401: 'clé publique (NOTCHPAY_PUBLIC_KEY) refusée',
+      406: 'clé privée (NOTCHPAY_PRIVATE_KEY) refusée',
+      403: 'accès refusé : adresse IP non déclarée chez Notch Pay ?',
+    };
+    if (e instanceof ErreurFournisseur && e.statutHttp && cause[e.statutHttp]) {
+      throw new ErreurFournisseur(
+        `Notch Pay refuse ce déploiement (${e.statutHttp}, ${cause[e.statutHttp]}). Vérifiez sur Vercel les clés du mode Live, puis redéployez.`,
+        { statutHttp: e.statutHttp },
+      );
+    }
+    throw e;
+  }
+  const s = lireSolde(r.balance);
+  if (!s) throw new ErreurFournisseur('Réponse inattendue de Notch Pay (solde illisible).');
+  return s;
 }
 
 /** Le refus porte-t-il sur une référence déjà utilisée (`errors.reference`) ? */
