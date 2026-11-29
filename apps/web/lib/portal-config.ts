@@ -72,6 +72,7 @@ export const DASHBOARD_NAV: PortalNavItem[] = [
   { href: '/dashboard/indicateurs', label: 'Indicateurs du pilote', icon: BarChart3, court: 'Indicateurs' },
   { href: '/dashboard/zones', label: 'Zones de collecte', icon: Shapes, court: 'Zones' },
   { href: '/dashboard/precollecteurs', label: 'Précollecteurs', icon: Truck },
+  { href: '/dashboard/paiements', label: 'Paiements', icon: Wallet, roles: ['admin'] },
   { href: '/dashboard/accompagnements', label: 'Accompagnements', icon: GraduationCap, court: 'Accompagner', roles: ['admin'] },
   { href: '/dashboard/incidents', label: 'Incidents', icon: AlertTriangle },
   { href: '/dashboard/acces', label: 'Demandes d’accès', icon: KeyRound, roles: ['admin'] },

@@ -7,7 +7,13 @@ import { requireEntreprise } from '@/lib/precollecteur/context';
 import { activerPaiementEnLigneAction, desactiverPaiementEnLigneAction } from '@/lib/paiement/actions';
 import { paiementEnLigneDisponible } from '@/lib/paiement/service';
 import { CANAUX, DOSSIER_A_VALIDER, precollecteurVerifie, type Canal } from '@/lib/paiement/regles';
-import { parametre, rows } from '@/lib/server';
+import { parametre, row, rows, rpc } from '@/lib/server';
+import {
+  ReversementsPrecollecteur,
+  type CompteReversement,
+  type ReversementRecu,
+  type SoldePrecollecteur,
+} from '@/components/paiement/reversements-precollecteur';
 import { dateHeureFr, fcfa } from '@/lib/format';
 
 export const metadata = { title: 'Paiement en ligne' };
@@ -30,11 +36,11 @@ const ORIGINE: Record<string, string> = { menage: 'Espace de l’abonné', lien:
  */
 export default async function PaiementEnLignePage({ searchParams }: { searchParams: Promise<{ erreur?: string }> }) {
   const { erreur } = await searchParams;
-  const { supabase, entreprise } = await requireEntreprise();
+  const { supabase, entreprise, user } = await requireEntreprise();
   const disponible = paiementEnLigneDisponible();
   const statut = entreprise.paiement_statut ?? 'inactif';
   const verifie = precollecteurVerifie(entreprise);
-  const [taux, tx] = await Promise.all([
+  const [taux, tx, delai, so, co, rv] = await Promise.all([
     parametre(supabase, 'commission_taux', 0.1),
     supabase
       .from('paiements_en_ligne')
@@ -42,11 +48,32 @@ export default async function PaiementEnLignePage({ searchParams }: { searchPara
       .eq('entreprise_id', entreprise.id)
       .order('created_at', { ascending: false })
       .limit(30),
+    parametre(supabase, 'reversement_delai_heures', 24),
+    // Reversements (migration 20261129000030) : rien d'affiché si elle n'est pas jouée.
+    rpc(supabase, 'soldes_reversement'),
+    supabase.from('comptes_reversement').select('canal, telephone, titulaire, statut, motif').eq('entreprise_id', entreprise.id).maybeSingle(),
+    supabase
+      .from('virements')
+      .select('id, montant_fcfa, statut, telephone, fournisseur_reference, created_at, termine_at')
+      .eq('entreprise_id', entreprise.id)
+      .eq('objet', 'reversement')
+      .neq('statut', 'echoue')
+      .order('created_at', { ascending: false })
+      .limit(20),
   ]);
+  const reversementsOuverts = !so.error && !co.error && !rv.error;
+  const solde = rows<SoldePrecollecteur & { entreprise_id: string }>(so.data).find((x) => x.entreprise_id === entreprise.id) ?? null;
+  const reversements = rows<ReversementRecu>(rv.data);
+  const statutReversement = new Map(reversements.map((r) => [r.id, r.statut]));
   const transactions = rows<{
     id: string; created_at: string; montant_fcfa: number; commission_fcfa: number; a_rembourser_fcfa: number | null;
     canal: Canal; origine: string; statut: string; message: string | null; clients: { nom: string } | null;
   }>(tx.data);
+  // À part : sans la migration 0030, cette lecture échoue sans vider la liste.
+  const { data: liens } = transactions.length
+    ? await supabase.from('paiements_en_ligne').select('id, reversement_id').in('id', transactions.map((t) => t.id))
+    : { data: [] };
+  const reversementDe = new Map(rows<{ id: string; reversement_id: string | null }>(liens).map((l) => [l.id, l.reversement_id]));
   const pct = `${Math.round(taux * 100)} %`;
   const lienDossier = (
     <Link href="/precollecteur/dossier" className="btn-outline mt-4">
@@ -97,7 +124,7 @@ export default async function PaiementEnLignePage({ searchParams }: { searchPara
             <li className="rounded-lg bg-surface p-3"><Wallet size={16} className="mb-1 text-brand-blue" /> En tournée : « Encaisser » → Mobile Money, le client valide sur son téléphone.</li>
           </ul>
           <p className="mt-3 text-small text-muted-foreground">
-            MyKlinTown encaisse ces paiements puis vous les reverse, moins sa commission de {pct}.
+            MyKlinTown encaisse ces paiements puis vous les reverse sur votre numéro Mobile Money, moins sa commission de {pct}.
           </p>
           <form action={desactiverPaiementEnLigneAction} className="mt-3">
             <SubmitButton variant="outline" pendingLabel="Fermeture…">Désactiver le paiement en ligne</SubmitButton>
@@ -126,6 +153,17 @@ export default async function PaiementEnLignePage({ searchParams }: { searchPara
         </section>
       )}
 
+      {reversementsOuverts && (disponible || transactions.length > 0) && (
+        <ReversementsPrecollecteur
+          solde={solde}
+          compte={row<CompteReversement>(co.data)}
+          reversements={reversements}
+          telephoneEntreprise={entreprise.telephone ?? null}
+          nomGerant={typeof user.user_metadata?.nom_complet === 'string' ? user.user_metadata.nom_complet : null}
+          delaiHeures={delai}
+        />
+      )}
+
       <Section titre="Paiements en ligne récents" flush>
         {transactions.length === 0 ? (
           <EmptyState icon={Smartphone} titre="Aucun paiement en ligne pour l’instant" />
@@ -149,6 +187,7 @@ export default async function PaiementEnLignePage({ searchParams }: { searchPara
                     {(t.a_rembourser_fcfa ?? 0) > 0 && (
                       <span className="chip-stop">À rembourser : {fcfa(t.a_rembourser_fcfa ?? 0)}</span>
                     )}
+                    {statutReversement.get(reversementDe.get(t.id) ?? '') === 'reussi' && <span className="chip-info">Reversé</span>}
                   </span>
                 </li>
               );

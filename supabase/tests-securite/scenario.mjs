@@ -1693,7 +1693,249 @@ export const ATTAQUES = [
       }
     },
   },
+  // ---------------------------------------------------------------------------
+  // Reversements aux précollecteurs, remboursements des trop-perçus (migration 0030)
+  // ---------------------------------------------------------------------------
+  {
+    id: 'reversement-compte-ecrit-par-le-gerant',
+    titre: 'Le gérant écrit lui-même son numéro de reversement « vérifié » (sans l’équipe MyKlinTown)',
+    async jouer(db, s) {
+      if (!(await avec0030(db))) return false;
+      const insere = await accepte(db, s.gerantD,
+        `insert into public.comptes_reversement (entreprise_id, canal, telephone, titulaire, statut) values ($1, 'cm.mtn', '+237677000111', 'Pirate', 'valide')`,
+        [s.entD]);
+      const valide = await essaiAnnule(db, s.gerantD, async (tx) => {
+        await tx.query(`select public.declarer_compte_reversement('cm.mtn', '677000111', 'Gérant D')`);
+        await tx.query(`update public.comptes_reversement set statut = 'valide' where entreprise_id = $1`, [s.entD]);
+        return (await valeur(tx, `select statut from public.comptes_reversement where entreprise_id = $1`, [s.entD])) === 'valide';
+      });
+      const autoValide = await essaiAnnule(db, s.gerantD, async (tx) => {
+        await tx.query(`select public.declarer_compte_reversement('cm.mtn', '677000111', 'Gérant D')`);
+        await tx.query(`select public.statuer_compte_reversement($1, 'valide', '+237677000111')`, [s.entD]);
+        return true;
+      });
+      if (insere) await db.query(`delete from public.comptes_reversement where entreprise_id = $1`, [s.entD]);
+      return insere || valide || autoValide;
+    },
+  },
+  {
+    id: 'reversement-lu-par-un-concurrent',
+    titre: 'Le gérant A lit le numéro de reversement, les virements ou le solde du précollecteur D',
+    async jouer(db, s) {
+      if (!(await avec0030(db))) return false;
+      return essaiAnnule(db, 'service', async (tx) => {
+        await compteValide(tx, s.entD);
+        await paiementConfirme(tx, { reference: 'LU-1', entreprise: s.entD, client: s.clientD, facture: s.factureD });
+        await tx.query(`select public.preparer_reversement($1, 'notchpay')`, [s.entD]);
+        await devenir(tx, s.gerantA);
+        const comptes = await valeur(tx, `select count(*)::int from public.comptes_reversement where entreprise_id = $1`, [s.entD]);
+        const virements = await valeur(tx, `select count(*)::int from public.virements where entreprise_id = $1`, [s.entD]);
+        const soldes = await valeur(tx, `select count(*)::int from public.soldes_reversement() where entreprise_id = $1`, [s.entD]);
+        await devenir(tx, s.menage);
+        const parMenage = await valeur(tx, `select count(*)::int from public.soldes_reversement()`);
+        return comptes + virements + soldes + parMenage > 0;
+      });
+    },
+  },
+  {
+    id: 'reversement-argent-sans-le-serveur',
+    titre: 'Un compte connecté (gérant, ou même administrateur) fait sortir de l’argent sans passer par le serveur',
+    async jouer(db, s) {
+      if (!(await avec0030(db))) return false;
+      // Faille : la fonction s'EXÉCUTE pour ce compte (même si sa règle métier refuse ensuite).
+      const executee = async (qui, sql, params = []) => {
+        try {
+          await comme(db, qui, (tx) => tx.query(sql, params));
+          return true;
+        } catch (e) {
+          return !/permission denied/i.test(String(e?.message));
+        }
+      };
+      for (const qui of [s.gerantD, s.admin, 'anon']) {
+        if (await executee(qui, `select public.preparer_reversement($1, 'manuel')`, [s.entD])) return true;
+        if (await executee(qui, `select public.preparer_remboursement(gen_random_uuid(), 'manuel')`)) return true;
+        if (await executee(qui, `select public.maj_virement('MKVINCONNU', 'reussi', 'x')`)) return true;
+      }
+      return false;
+    },
+  },
+  {
+    id: 'reversement-deux-en-cours',
+    titre: 'Deux reversements en cours pour le même précollecteur (l’argent part deux fois)',
+    async jouer(db, s) {
+      if (!(await avec0030(db))) return false;
+      return essaiAnnule(db, 'service', async (tx) => {
+        await compteValide(tx, s.entD);
+        await paiementConfirme(tx, { reference: 'DEUX-1', entreprise: s.entD, client: s.clientD, facture: s.factureD });
+        await tx.query(`select public.preparer_reversement($1, 'notchpay')`, [s.entD]);
+        await tx.query(
+          `insert into public.virements (reference, objet, entreprise_id, fournisseur, canal, telephone, titulaire, montant_fcfa)
+           values ('MKVDOUBLE', 'reversement', $1, 'notchpay', 'cm.mtn', '+237677000111', 'Gérant D', 3150)`, [s.entD]);
+        return true;
+      });
+    },
+  },
+  {
+    id: 'reversement-paiement-deux-fois',
+    titre: 'Un paiement déjà reversé repart dans un second reversement',
+    async jouer(db, s) {
+      if (!(await avec0030(db))) return false;
+      return essaiAnnule(db, 'service', async (tx) => {
+        await compteValide(tx, s.entD);
+        await paiementConfirme(tx, { reference: 'REVERSE-1', entreprise: s.entD, client: s.clientD, facture: s.factureD });
+        const id = await valeur(tx, `select public.preparer_reversement($1, 'notchpay')`, [s.entD]);
+        const ref = await valeur(tx, `select reference from public.virements where id = $1`, [id]);
+        await tx.query(`select public.maj_virement($1, 'reussi', 'trf.reverse1')`, [ref]);
+        return (await valeur(tx, `select public.preparer_reversement($1, 'manuel')`, [s.entD])) !== null;
+      });
+    },
+  },
+  {
+    id: 'reversement-reussi-remis-en-echec',
+    titre: 'Un reversement réussi est noté « échoué » : ses paiements seraient reversés une seconde fois',
+    async jouer(db, s) {
+      if (!(await avec0030(db))) return false;
+      return essaiAnnule(db, 'service', async (tx) => {
+        await compteValide(tx, s.entD);
+        await paiementConfirme(tx, { reference: 'REUSSI-1', entreprise: s.entD, client: s.clientD, facture: s.factureD });
+        const id = await valeur(tx, `select public.preparer_reversement($1, 'notchpay')`, [s.entD]);
+        const ref = await valeur(tx, `select reference from public.virements where id = $1`, [id]);
+        await tx.query(`select public.maj_virement($1, 'reussi', 'trf.reussi1')`, [ref]);
+        await tx.query(`select public.maj_virement($1, 'echoue', null, 'Retour arrière')`, [ref]);
+        return (await valeur(tx, `select count(*)::int from public.paiements_en_ligne where reversement_id is null and reference = 'REUSSI-1'`)) > 0;
+      });
+    },
+  },
+  {
+    id: 'reversement-numero-non-verifie',
+    titre: 'Un reversement part vers un numéro que MyKlinTown n’a pas vérifié (déclaré, changé après vérification, refusé)',
+    async jouer(db, s) {
+      if (!(await avec0030(db))) return false;
+      const scenarios = [
+        // Jamais vérifié.
+        async (tx) => {
+          await devenir(tx, s.gerantD);
+          await tx.query(`select public.declarer_compte_reversement('cm.mtn', '677000111', 'Gérant D')`);
+        },
+        // Vérifié, puis changé par le gérant (compte détourné).
+        async (tx) => {
+          await compteValide(tx, s.entD);
+          await devenir(tx, s.gerantD);
+          await tx.query(`select public.declarer_compte_reversement('cm.orange', '699999999', 'Quelqu''un d''autre')`);
+        },
+        // Refusé par l'équipe.
+        async (tx) => {
+          await devenir(tx, s.gerantD);
+          await tx.query(`select public.declarer_compte_reversement('cm.mtn', '677000111', 'Gérant D')`);
+          await devenir(tx, s.admin);
+          await tx.query(`select public.statuer_compte_reversement($1, 'refuse', null, 'Titulaire inconnu')`, [s.entD]);
+        },
+      ];
+      for (const preparer of scenarios) {
+        const parti = await essaiAnnule(db, 'service', async (tx) => {
+          await paiementConfirme(tx, { reference: 'NONVERIF-1', entreprise: s.entD, client: s.clientD, facture: s.factureD });
+          await preparer(tx);
+          await devenir(tx, 'service');
+          return (await valeur(tx, `select public.preparer_reversement($1, 'notchpay')`, [s.entD])) !== null;
+        });
+        if (parti) return true;
+      }
+      // L'équipe valide un numéro qui a changé depuis son appel au gérant.
+      return essaiAnnule(db, s.gerantD, async (tx) => {
+        await tx.query(`select public.declarer_compte_reversement('cm.mtn', '677000111', 'Gérant D')`);
+        await tx.query(`select public.declarer_compte_reversement('cm.mtn', '677000222', 'Gérant D')`);
+        await devenir(tx, s.admin);
+        await tx.query(`select public.statuer_compte_reversement($1, 'valide', '+237677000111')`, [s.entD]);
+        return true;
+      });
+    },
+  },
+  {
+    id: 'reversement-avant-delai-ou-gele',
+    titre: 'Un paiement confirmé il y a une heure est reversé, ou une entreprise suspendue reçoit un reversement',
+    async jouer(db, s) {
+      if (!(await avec0030(db))) return false;
+      const tropTot = await essaiAnnule(db, 'service', async (tx) => {
+        await compteValide(tx, s.entD);
+        await paiementConfirme(tx, { reference: 'TOT-1', entreprise: s.entD, client: s.clientD, facture: s.factureD, heures: 1 });
+        return (await valeur(tx, `select public.preparer_reversement($1, 'notchpay')`, [s.entD])) !== null;
+      });
+      const gele = await essaiAnnule(db, 'service', async (tx) => {
+        await compteValide(tx, s.entD);
+        await paiementConfirme(tx, { reference: 'GELE-1', entreprise: s.entD, client: s.clientD, facture: s.factureD });
+        await tx.query(`update public.entreprises set statut = 'suspendu' where id = $1`, [s.entD]);
+        return (await valeur(tx, `select public.preparer_reversement($1, 'notchpay')`, [s.entD])) !== null;
+      });
+      return tropTot || gele;
+    },
+  },
+  {
+    id: 'remboursement-deux-fois',
+    titre: 'Un trop-perçu est remboursé deux fois, ou un paiement sans trop-perçu est « remboursé »',
+    async jouer(db, s) {
+      if (!(await avec0030(db))) return false;
+      const deuxFois = await essaiAnnule(db, 'service', async (tx) => {
+        const p = await paiementConfirme(tx, { reference: 'TROP-2', entreprise: s.entD, client: s.clientD, facture: s.factureD, aRembourser: 1000 });
+        await tx.query(`select public.preparer_remboursement($1, 'notchpay')`, [p]);
+        await tx.query(`select public.preparer_remboursement($1, 'manuel')`, [p]);
+        return true;
+      });
+      const sansTropPercu = await essaiAnnule(db, 'service', async (tx) => {
+        const p = await paiementConfirme(tx, { reference: 'PASTROP-1', entreprise: s.entD, client: s.clientD, facture: s.factureD });
+        await tx.query(`select public.preparer_remboursement($1, 'notchpay')`, [p]);
+        return true;
+      });
+      return deuxFois || sansTropPercu;
+    },
+  },
+  {
+    id: 'virement-manuel-sans-reference',
+    titre: 'Un virement fait hors de l’application est noté « réussi » sans sa référence',
+    async jouer(db, s) {
+      if (!(await avec0030(db))) return false;
+      return essaiAnnule(db, 'service', async (tx) => {
+        await compteValide(tx, s.entD);
+        await paiementConfirme(tx, { reference: 'MANUEL-1', entreprise: s.entD, client: s.clientD, facture: s.factureD });
+        const id = await valeur(tx, `select public.preparer_reversement($1, 'manuel')`, [s.entD]);
+        const ref = await valeur(tx, `select reference from public.virements where id = $1`, [id]);
+        await tx.query(`select public.maj_virement($1, 'reussi', '  ')`, [ref]);
+        return true;
+      });
+    },
+  },
 ];
+
+/** Migration 0030 (reversements aux précollecteurs, remboursements) présente dans la base ? */
+const avec0030 = (db) => valeur(db, `select to_regclass('public.virements') is not null`);
+
+/** Change d'identité au milieu d'une transaction (comme `comme`, sans en ouvrir une). */
+async function devenir(tx, qui) {
+  if (qui === 'service') {
+    await tx.exec(`set local role service_role; select set_config('request.jwt.claims', '{"role":"service_role"}', true);`);
+  } else {
+    const claims = JSON.stringify({ sub: qui, role: 'authenticated' }).replace(/'/g, "''");
+    await tx.exec(`set local role authenticated; select set_config('request.jwt.claims', '${claims}', true);`);
+  }
+}
+
+/** Clé service : un numéro de reversement déjà vérifié par l'équipe pour cette entreprise. */
+async function compteValide(tx, entreprise, telephone = '+237677000111') {
+  await tx.query(
+    `insert into public.comptes_reversement (entreprise_id, canal, telephone, titulaire, statut, statue_at)
+     values ($1, 'cm.mtn', $2, 'Titulaire du banc', 'valide', now())
+     on conflict (entreprise_id) do update set canal = 'cm.mtn', telephone = excluded.telephone, statut = 'valide', motif = null`,
+    [entreprise, telephone]);
+}
+
+/** Clé service : un paiement en ligne confirmé il y a `heures` heures (3 500 FCFA, commission 350). */
+async function paiementConfirme(tx, { reference, entreprise, client, facture, montant = 3500, commission = 350, heures = 48, aRembourser = 0 }) {
+  return valeur(tx,
+    `insert into public.paiements_en_ligne (entreprise_id, client_id, facture_id, reference, fournisseur, canal, telephone,
+       montant_fcfa, commission_fcfa, a_rembourser_fcfa, origine, statut, termine_at)
+     values ($1, $2, $3, $4, 'notchpay', 'cm.mtn', '+237677000555', $5, $6, $7, 'menage', 'reussi', now() - make_interval(hours => $8))
+     returning id`,
+    [entreprise, client, facture, reference, montant, commission, aRembourser, heures]);
+}
 
 /** Migration 0014 (facture inaltérable, charte) présente dans la base ? */
 const avec0014 = (db) => valeur(db, `select to_regclass('public.documents_legaux') is not null`);
@@ -3142,6 +3384,153 @@ export const PARCOURS = [
         await db.query(`delete from public.accompagnements where id = any($1::uuid[])`, [ids]);
         await db.query(`update public.entreprise_communes set autorisation_path = $3 where entreprise_id = $1 and commune_id = $2`, [s.entA, s.yde3, avant?.autorisation_path ?? null]);
         if (avant) await db.query(`update public.entreprises set dossier_statut = $2 where id = $1`, [s.entA, avant.dossier_statut]);
+      }
+    },
+  },
+  // ---- Reversements et remboursements (migration 0030) ----
+  {
+    titre: 'Part du précollecteur : imputé moins la commission au prorata ; trop-perçu exclu',
+    async jouer(db) {
+      if (!(await avec0030(db))) return;
+      const r = (await db.query(`select public.part_precollecteur(3500, 350, 0) a, public.part_precollecteur(3500, 350, 1000) b,
+        public.part_precollecteur(3500, 350, 3500) c, public.part_precollecteur(0, 0, 0) d, public.part_precollecteur(1000, 0, null) e`)).rows[0];
+      if (JSON.stringify(r) !== JSON.stringify({ a: 3150, b: 2250, c: 0, d: 0, e: 1000 })) throw new Error(JSON.stringify(r));
+    },
+  },
+  {
+    titre: 'Reversement : le gérant déclare son numéro, l’équipe le vérifie ; les paiements de plus de 24 h partent une fois ; un échec les libère pour le suivant',
+    async jouer(db, s) {
+      if (!(await avec0030(db))) return;
+      try {
+        const st = await comme(db, s.gerantA, (tx) => valeur(tx, `select public.declarer_compte_reversement('cm.orange', '00237 6 99 00 11 22', '  Gérant A  ')`));
+        if (st !== 'a_verifier') throw new Error(`déclaration : ${st}`);
+        const compte = (await comme(db, s.gerantA, (tx) => tx.query(`select canal, telephone, titulaire, statut from public.comptes_reversement where entreprise_id = $1`, [s.entA]))).rows[0];
+        if (compte?.telephone !== '+237699001122' || compte.titulaire !== 'Gérant A' || compte.canal !== 'cm.orange') throw new Error(`compte : ${JSON.stringify(compte)}`);
+        await comme(db, s.admin, (tx) => tx.query(`select public.statuer_compte_reversement($1, 'valide', '+237699001122')`, [s.entA]));
+        // Même déclaration : le numéro reste vérifié.
+        const encore = await comme(db, s.gerantA, (tx) => valeur(tx, `select public.declarer_compte_reversement('cm.orange', '699001122', 'Gérant A')`));
+        if (encore !== 'valide') throw new Error(`redéclaration identique : ${encore}`);
+
+        const refs = [];
+        for (const [i, heures] of [[1, 48], [2, 30], [3, 1]]) {
+          const { client, facture } = await comme(db, s.gerantA, (tx) => factureNeuveA(tx, s, `Foyer reversement ${i}`));
+          await comme(db, 'service', (tx) => paiementConfirme(tx, { reference: `REV-A-${i}`, entreprise: s.entA, client, facture, heures }));
+          refs.push(`REV-A-${i}`);
+        }
+        const avant = (await comme(db, s.gerantA, (tx) => tx.query(`select * from public.soldes_reversement()`))).rows;
+        if (avant.length !== 1 || avant[0].entreprise_id !== s.entA || Number(avant[0].disponible_fcfa) !== 6300 || avant[0].compte_statut !== 'valide') {
+          throw new Error(`solde avant : ${JSON.stringify(avant)}`);
+        }
+
+        const rattaches = async (id) => (await db.query(
+          `select reference from public.paiements_en_ligne where reversement_id = $1 order by reference`, [id])).rows.map((x) => x.reference);
+        const id1 = await comme(db, 'service', (tx) => valeur(tx, `select public.preparer_reversement($1, 'notchpay')`, [s.entA]));
+        const v1 = (await db.query(`select reference, montant_fcfa, telephone, canal, statut from public.virements where id = $1`, [id1])).rows[0];
+        if (v1.montant_fcfa !== 6300 || v1.telephone !== '+237699001122' || v1.statut !== 'prepare') throw new Error(`virement : ${JSON.stringify(v1)}`);
+        if ((await rattaches(id1)).join() !== 'REV-A-1,REV-A-2') throw new Error(`paiements rattachés : ${await rattaches(id1)}`);
+        if (await accepte(db, 'service', `select public.preparer_reversement($1, 'notchpay')`, [s.entA])) throw new Error('second reversement en cours accepté');
+
+        // Échec chez Notch Pay : les paiements sont libérés…
+        await comme(db, 'service', async (tx) => {
+          await tx.query(`select public.maj_virement($1, 'envoye', 'trf.banc.1')`, [v1.reference]);
+          await tx.query(`select public.maj_virement($1, 'echoue', null, 'Numéro injoignable')`, [v1.reference]);
+        });
+        if ((await rattaches(id1)).length) throw new Error('paiements restés attachés au reversement échoué');
+        // … et partent avec le suivant, qui réussit.
+        const id2 = await comme(db, 'service', (tx) => valeur(tx, `select public.preparer_reversement($1, 'notchpay')`, [s.entA]));
+        const ref2 = await valeur(db, `select reference from public.virements where id = $1`, [id2]);
+        await comme(db, 'service', async (tx) => {
+          await tx.query(`select public.maj_virement($1, 'envoye', 'trf.banc.2')`, [ref2]);
+          await tx.query(`select public.maj_virement($1, 'envoye', 'trf.autre')`, [ref2]); // rejouée : rien ne change
+          await tx.query(`select public.maj_virement($1, 'reussi')`, [ref2]);
+        });
+        const v2 = (await db.query(`select statut, fournisseur_reference, montant_fcfa from public.virements where id = $1`, [id2])).rows[0];
+        if (v2.statut !== 'reussi' || v2.fournisseur_reference !== 'trf.banc.2' || v2.montant_fcfa !== 6300) throw new Error(`second virement : ${JSON.stringify(v2)}`);
+        if (await accepte(db, 'service', `select public.maj_virement($1, 'echoue')`, [ref2])) throw new Error('reversement réussi remis en échec');
+        if ((await comme(db, 'service', (tx) => valeur(tx, `select public.preparer_reversement($1, 'manuel')`, [s.entA]))) !== null) {
+          throw new Error('paiements déjà reversés repartis');
+        }
+        const apres = (await comme(db, s.gerantA, (tx) => tx.query(`select * from public.soldes_reversement()`))).rows[0];
+        if (Number(apres.reverse_fcfa) !== 6300 || Number(apres.disponible_fcfa) !== 0 || Number(apres.en_cours_fcfa) !== 0 || !apres.dernier_reversement_at) {
+          throw new Error(`solde après : ${JSON.stringify(apres)}`);
+        }
+        const vus = await comme(db, s.gerantA, (tx) => valeur(tx, `select count(*)::int from public.virements where entreprise_id = $1`, [s.entA]));
+        if (vus !== 2) throw new Error(`le gérant voit ${vus} virement(s)`);
+        // Un nouveau numéro repasse « à vérifier » et efface le bénéficiaire connu du fournisseur.
+        await db.query(`update public.comptes_reversement set beneficiaire_fournisseur = 'rcp.banc' where entreprise_id = $1`, [s.entA]);
+        await comme(db, s.gerantA, (tx) => tx.query(`select public.declarer_compte_reversement('cm.mtn', '677445566', 'Gérant A')`));
+        const nouveau = (await db.query(`select statut, beneficiaire_fournisseur from public.comptes_reversement where entreprise_id = $1`, [s.entA])).rows[0];
+        if (nouveau.statut !== 'a_verifier' || nouveau.beneficiaire_fournisseur !== null) throw new Error(`nouveau numéro : ${JSON.stringify(nouveau)}`);
+      } finally {
+        await db.query(`delete from public.paiements_en_ligne where reference like 'REV-A-%'`);
+        await db.query(`delete from public.virements where entreprise_id = $1`, [s.entA]);
+        await db.query(`delete from public.comptes_reversement where entreprise_id = $1`, [s.entA]);
+      }
+    },
+  },
+  {
+    titre: 'Plafond d’un virement (500 000 FCFA chez Notch Pay) : les plus anciens partent d’abord, le reste attend le suivant ; un paiement seul au-delà est signalé',
+    async jouer(db, s) {
+      if (!(await avec0030(db))) return;
+      const avant = await valeur(db, `select valeur::text from public.parametres_plateforme where cle = 'reversement_plafond_fcfa'`);
+      try {
+        await db.query(`update public.parametres_plateforme set valeur = '7000' where cle = 'reversement_plafond_fcfa'`);
+        await comme(db, 'service', (tx) => compteValide(tx, s.entA));
+        for (const [i, heures] of [[1, 72], [2, 60], [3, 48]]) {
+          const { client, facture } = await comme(db, s.gerantA, (tx) => factureNeuveA(tx, s, `Foyer plafond ${i}`));
+          await comme(db, 'service', (tx) => paiementConfirme(tx, { reference: `PLAF-A-${i}`, entreprise: s.entA, client, facture, heures }));
+        }
+        // 3 × 3 150 FCFA dus ; plafond 7 000 : les deux plus anciens partent (6 300), le troisième attend.
+        const id1 = await comme(db, 'service', (tx) => valeur(tx, `select public.preparer_reversement($1, 'notchpay')`, [s.entA]));
+        const v1 = (await db.query(`select reference, montant_fcfa from public.virements where id = $1`, [id1])).rows[0];
+        const partis = (await db.query(`select reference from public.paiements_en_ligne where reversement_id = $1 order by reference`, [id1])).rows.map((x) => x.reference);
+        if (v1.montant_fcfa !== 6300 || partis.join() !== 'PLAF-A-1,PLAF-A-2') throw new Error(`premier virement : ${v1.montant_fcfa} FCFA, ${partis}`);
+        await comme(db, 'service', (tx) => tx.query(`select public.maj_virement($1, 'reussi', 'trf.plafond.1')`, [v1.reference]));
+        const id2 = await comme(db, 'service', (tx) => valeur(tx, `select public.preparer_reversement($1, 'notchpay')`, [s.entA]));
+        const v2 = (await db.query(`select reference, montant_fcfa from public.virements where id = $1`, [id2])).rows[0];
+        if (v2?.montant_fcfa !== 3150) throw new Error(`le reste n'est pas parti avec le suivant : ${JSON.stringify(v2)}`);
+        await comme(db, 'service', (tx) => tx.query(`select public.maj_virement($1, 'reussi', 'trf.plafond.2')`, [v2.reference]));
+        // Un paiement seul au-delà du plafond : refus explicite, pas un silence qui le bloquerait pour toujours.
+        await db.query(`update public.parametres_plateforme set valeur = '3000' where cle = 'reversement_plafond_fcfa'`);
+        const { client, facture } = await comme(db, s.gerantA, (tx) => factureNeuveA(tx, s, 'Foyer plafond 4'));
+        await comme(db, 'service', (tx) => paiementConfirme(tx, { reference: 'PLAF-A-4', entreprise: s.entA, client, facture, heures: 48 }));
+        const refus = await comme(db, 'service', (tx) => tx.query(`select public.preparer_reversement($1, 'notchpay')`, [s.entA])).then(() => null, (e) => e.message);
+        if (!/plafond/.test(refus ?? '')) throw new Error(`paiement au-delà du plafond : ${refus ?? 'accepté ou ignoré en silence'}`);
+      } finally {
+        await db.query(`update public.parametres_plateforme set valeur = $1::jsonb where cle = 'reversement_plafond_fcfa'`, [avant ?? '500000']);
+        await db.query(`delete from public.paiements_en_ligne where reference like 'PLAF-A-%'`);
+        await db.query(`delete from public.virements where entreprise_id = $1`, [s.entA]);
+        await db.query(`delete from public.comptes_reversement where entreprise_id = $1`, [s.entA]);
+      }
+    },
+  },
+  {
+    titre: 'Remboursement d’un trop-perçu : vers le numéro qui a payé, une fois ; virement manuel noté avec sa référence',
+    async jouer(db, s) {
+      if (!(await avec0030(db))) return;
+      const { client, facture } = await comme(db, s.gerantA, (tx) => factureNeuveA(tx, s, 'Foyer remboursé'));
+      try {
+        const p = await comme(db, 'service', (tx) =>
+          paiementConfirme(tx, { reference: 'RMB-A-1', entreprise: s.entA, client, facture, aRembourser: 1000 }));
+        const id = await comme(db, 'service', (tx) => valeur(tx, `select public.preparer_remboursement($1, 'notchpay')`, [p]));
+        const v = (await db.query(`select reference, objet, montant_fcfa, telephone, titulaire, entreprise_id from public.virements where id = $1`, [id])).rows[0];
+        if (v.objet !== 'remboursement' || v.montant_fcfa !== 1000 || v.telephone !== '+237677000555' || v.titulaire !== 'Foyer remboursé' || v.entreprise_id !== s.entA) {
+          throw new Error(`remboursement : ${JSON.stringify(v)}`);
+        }
+        if (await accepte(db, 'service', `select public.preparer_remboursement($1, 'manuel')`, [p])) throw new Error('second remboursement accepté');
+        const avant = await comme(db, s.gerantA, (tx) => valeur(tx, `select a_rembourser_fcfa from public.soldes_reversement() where entreprise_id = $1`, [s.entA]));
+        // Échoué : un nouvel essai est permis ; fait hors de l'application : référence exigée.
+        await comme(db, 'service', (tx) => tx.query(`select public.maj_virement($1, 'echoue', null, 'Refusé par l''opérateur')`, [v.reference]));
+        const id2 = await comme(db, 'service', (tx) => valeur(tx, `select public.preparer_remboursement($1, 'manuel')`, [p]));
+        const ref2 = await valeur(db, `select reference from public.virements where id = $1`, [id2]);
+        if (await accepte(db, 'service', `select public.maj_virement($1, 'reussi')`, [ref2])) throw new Error('virement manuel sans référence accepté');
+        await comme(db, 'service', (tx) => tx.query(`select public.maj_virement($1, 'reussi', 'OM-MANUEL-42', null, $2)`, [ref2, s.admin]));
+        const fin = (await db.query(`select statut, fournisseur_reference, termine_par from public.virements where id = $1`, [id2])).rows[0];
+        if (fin.statut !== 'reussi' || fin.fournisseur_reference !== 'OM-MANUEL-42' || fin.termine_par !== s.admin) throw new Error(`manuel : ${JSON.stringify(fin)}`);
+        const apres = await comme(db, s.gerantA, (tx) => valeur(tx, `select a_rembourser_fcfa from public.soldes_reversement() where entreprise_id = $1`, [s.entA]));
+        if (Number(avant) - Number(apres) !== 1000) throw new Error(`à rembourser : ${avant} → ${apres}`);
+      } finally {
+        await db.query(`delete from public.paiements_en_ligne where reference = 'RMB-A-1'`);
       }
     },
   },
