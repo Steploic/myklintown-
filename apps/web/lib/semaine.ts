@@ -61,6 +61,21 @@ export interface CompteSemaine {
   court: string;
 }
 
+/**
+ * Ordre d'un passage dans la tournée : 0 = à servir ; 1 = encore prévu, mais
+ * la fréquence de la semaine est déjà atteinte par d'autres passages (passage
+ * en plus, mis à part) ; 2 = déjà pointé dans cette tournée (fait ou non fait).
+ * Sans compte de la base (`faitsAilleurs` absent) ni fréquence, rien n'est mis à part.
+ */
+export function rangDansLaTournee(
+  statut: 'prevue' | 'realisee' | 'non_realisee',
+  faitsAilleurs: number | undefined,
+  frequence: number | null | undefined,
+): 0 | 1 | 2 {
+  if (statut !== 'prevue') return 2;
+  return faitsAilleurs != null && compteSemaine(faitsAilleurs, frequence).atteint ? 1 : 0;
+}
+
 /** Ce qu'on affiche à l'équipe : où en est l'abonné cette semaine. */
 export function compteSemaine(faits: number, frequence: number | null | undefined): CompteSemaine {
   const f = frequence && frequence > 0 ? Math.floor(frequence) : null;

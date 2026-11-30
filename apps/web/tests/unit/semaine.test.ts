@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { compteSemaine, dansLaSemaine, passagesFaitsDansLaSemaine, semaineDuJour, semaineEnCours } from '@/lib/semaine';
+import { compteSemaine, dansLaSemaine, passagesFaitsDansLaSemaine, rangDansLaTournee, semaineDuJour, semaineEnCours } from '@/lib/semaine';
 
 // Le lundi 30 novembre 2026 ouvre la semaine qui finit le dimanche 6 décembre.
 const S48 = { lundi: '2026-11-23', dimanche: '2026-11-29' };
@@ -101,5 +101,25 @@ describe('libellé montré à l’équipe', () => {
     expect(compteSemaine(0, null)).toMatchObject({ atteint: false, frequence: null, libelle: 'Aucun passage cette semaine', court: 'Aucun passage' });
     expect(compteSemaine(1, undefined)).toMatchObject({ atteint: false, libelle: '1 passage cette semaine', court: '1 passage' });
     expect(compteSemaine(2, 0)).toMatchObject({ atteint: false, libelle: '2 passages cette semaine', court: '2 passages' });
+  });
+});
+
+describe('ordre dans la tournée', () => {
+  it('à servir d’abord, tant que la fréquence n’est pas atteinte ailleurs', () => {
+    expect(rangDansLaTournee('prevue', 0, 2)).toBe(0);
+    expect(rangDansLaTournee('prevue', 1, 2)).toBe(0);
+  });
+  it('fréquence déjà atteinte par d’autres passages : mis à part', () => {
+    expect(rangDansLaTournee('prevue', 2, 2)).toBe(1);
+    expect(rangDansLaTournee('prevue', 1, 1)).toBe(1);
+    expect(rangDansLaTournee('prevue', 3, 2)).toBe(1);
+  });
+  it('déjà pointé dans cette tournée : en dernier', () => {
+    expect(rangDansLaTournee('realisee', 2, 2)).toBe(2);
+    expect(rangDansLaTournee('non_realisee', 0, 2)).toBe(2);
+  });
+  it('sans compte de la base ni fréquence : rien n’est mis à part', () => {
+    expect(rangDansLaTournee('prevue', undefined, 2)).toBe(0);
+    expect(rangDansLaTournee('prevue', 5, null)).toBe(0);
   });
 });
