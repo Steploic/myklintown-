@@ -5,8 +5,10 @@
  *   « à valider » ; position en direct ; retrait de l'accès.
  * Ignorés, avec la consigne, tant que la migration n'est pas exécutée.
  */
+import type { SupabaseClient } from '@supabase/supabase-js';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { clientAnonyme, compte, iso, plans, precollecteur, type Compte, type Precollecteur } from '../support/fixtures';
+import { semaineEnCours } from '@/lib/semaine';
+import { clientAnonyme, compte, iso, passagesFaitsDeTest, plans, precollecteur, type Compte, type Precollecteur } from '../support/fixtures';
 
 let A: Precollecteur;
 let B: Precollecteur;
@@ -199,6 +201,37 @@ describe('tournées de l’équipe', () => {
     expect(inconnu.error?.message).toMatch(/inconnu/);
     const ailleurs = await E.sb.rpc('scanner_passage', { p_tournee: t2, p_code: clientCode });
     expect(ailleurs.error).toBeTruthy();
+  });
+
+  it('compte de la semaine (0034) : l’agent compte aussi le passage fait par une autre équipe, sans le voir', async ({ skip }) => {
+    if (!migration) skip();
+    const lundi = semaineEnCours().lundi;
+    const compter = (sb: SupabaseClient, sauf?: string) =>
+      sb.rpc('passages_faits_semaine', { p_clients: [clientId], p_lundi: lundi, p_sauf_tournee: sauf ?? null });
+    const avant = await compter(E.sb);
+    if (avant.error && /passages_faits_semaine|PGRST202/.test(`${avant.error.code} ${avant.error.message}`)) {
+      console.warn('\n⚠️  Compte de la semaine IGNORÉ : exécuter supabase/migrations/20261130000034_passages_semaine.sql\n');
+      skip();
+    }
+    // Le scan ci-dessus, dans la tournée de l'agent.
+    expect(avant.error).toBeNull();
+    expect(avant.data).toEqual([{ client_id: clientId, faits: 1 }]);
+    // Un passage fait par une autre équipe, dans une tournée où l'agent n'est pas.
+    const { data: t } = await A.sb.from('tournees_precollecte').insert({ entreprise_id: A.entrepriseId, date: iso(0), notes: 'autre équipe' }).select('id').single();
+    const t3 = (t as { id: string }).id;
+    await passagesFaitsDeTest([
+      { entreprise_id: A.entrepriseId, tournee_id: t3, client_id: clientId, date_prevue: iso(0), statut: 'realisee', realisee_at: new Date().toISOString() },
+    ]);
+    // L'agent ne lit pas ce passage…
+    expect((await E.sb.from('collectes').select('id').eq('tournee_id', t3)).data).toEqual([]);
+    // …mais la base le compte pour lui ; la tournée affichée se met à part.
+    expect((await compter(E.sb)).data).toEqual([{ client_id: clientId, faits: 2 }]);
+    expect((await compter(E.sb, t1)).data).toEqual([{ client_id: clientId, faits: 1 }]);
+    expect((await compter(A.sb)).data).toEqual([{ client_id: clientId, faits: 2 }]);
+    // Une autre entreprise, un compte quelconque : rien. Un visiteur : refusé.
+    expect((await compter(B.sb)).data).toEqual([]);
+    expect((await compter(autre.sb)).data).toEqual([]);
+    expect((await compter(clientAnonyme())).error).toBeTruthy();
   });
 
   it('position en direct : visible du gérant, pas d’une autre entreprise ; une toutes les 10 s au plus', async ({ skip }) => {

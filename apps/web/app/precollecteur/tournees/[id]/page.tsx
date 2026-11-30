@@ -11,7 +11,8 @@ import { EtatHorsLigne } from '@/components/hors-ligne/etat-hors-ligne';
 import { paiementEnLigneDisponible } from '@/lib/paiement/service';
 import { encaissementEnLigneOuvert } from '@/lib/paiement/regles';
 import { requireEntreprise } from '@/lib/precollecteur/context';
-import { blocageAuPassage, clientsDeTournee } from '@/lib/clients-tournee';
+import { blocageAuPassage, clientsDeTournee, passagesFaitsSemaine } from '@/lib/clients-tournee';
+import { semaineDuJour } from '@/lib/semaine';
 import { BoutonStatutTournee } from '@/components/precollecteur/bouton-statut-tournee';
 import { row, rows, toutesLesLignes } from '@/lib/server';
 import { dateFr, dateHeureFr, heureFr, STATUT_TOURNEE, statutAbonnement } from '@/lib/format';
@@ -38,9 +39,11 @@ export default async function TourneePage({ params }: { params: Promise<{ id: st
   );
   const collectes = rows<{ id: string; statut: Passage['statut']; motif: string | null; client_id: string }>(co);
   const ids = collectes.map((c) => c.client_id);
-  const [cl, blocage, eq, att, pos] = await Promise.all([
+  const [cl, blocage, ailleurs, eq, att, pos] = await Promise.all([
     clientsDeTournee(supabase, ids),
     blocageAuPassage(supabase),
+    // Où en est chaque abonné dans la semaine de la tournée (lundi → dimanche, Yaoundé).
+    passagesFaitsSemaine(supabase, ids, semaineDuJour(t.date), t.id),
     supabase.from('tournee_equipe').select('employe_id, employes(nom)').eq('tournee_id', id),
     toutesLesLignes((de, a) =>
       supabase.from('paiements_clients').select('id, client_id, montant_fcfa').eq('entreprise_id', entreprise.id).eq('statut', 'a_valider').order('id').range(de, a),
@@ -71,7 +74,13 @@ export default async function TourneePage({ params }: { params: Promise<{ id: st
   }
   const passages: Passage[] = collectes
     .filter((c) => clients.has(c.client_id))
-    .map((c) => ({ id: c.id, statut: c.statut, motif: c.motif, client: clients.get(c.client_id)! }));
+    .map((c) => ({
+      id: c.id,
+      statut: c.statut,
+      motif: c.motif,
+      client: clients.get(c.client_id)!,
+      faitsAilleurs: ailleurs ? (ailleurs.get(c.client_id) ?? 0) : undefined,
+    }));
 
   const s = STATUT_TOURNEE[t.statut] ?? STATUT_TOURNEE.planifiee!;
   // Une tournée terminée (ou annulée) est en lecture seule : plus de scan ni

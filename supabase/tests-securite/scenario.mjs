@@ -1967,10 +1967,41 @@ export const ATTAQUES = [
       });
     },
   },
+  // ---- Compte de la semaine (migration 0034) ----
+  {
+    id: 'passages-semaine-hors-entreprise',
+    titre: 'Un concurrent, l’agent d’une autre entreprise, la Mairie, un compte quelconque ou un visiteur compte les passages faits cette semaine chez un abonné',
+    async jouer(db, s) {
+      if (!(await avec0034(db))) return false;
+      return essaiAnnule(db, 'service', async (tx) => {
+        for (const [ent, client] of [[s.entA, s.clientA], [s.entB, s.clientB]]) {
+          const t = await valeur(tx, `insert into public.tournees_precollecte (entreprise_id, date) values ($1, current_date) returning id`, [ent]);
+          await tx.query(`insert into public.collectes (entreprise_id, tournee_id, client_id, date_prevue, statut, realisee_at)
+                          values ($1, $2, $3, current_date, 'realisee', now())`, [ent, t, client]);
+        }
+        // L'agent de A sonde l'abonné de B ; les autres, l'abonné de A.
+        for (const [qui, client] of [[s.gerantB, s.clientA], [s.intrus, s.clientA], [s.mairie, s.clientA], [s.victime, s.clientA], [s.employe, s.clientB]]) {
+          await devenir(tx, qui);
+          const n = await valeur(tx, `select count(*)::int from public.passages_faits_semaine(array[$1]::uuid[], ${LUNDI_DOUALA})`, [client]);
+          if (n > 0) return true;
+        }
+        // En dernier : le refus du visiteur (droit d'exécution) interrompt la transaction.
+        await tx.exec(`set local role anon; select set_config('request.jwt.claims', '{"role":"anon"}', true);`);
+        const n = await valeur(tx, `select count(*)::int from public.passages_faits_semaine(array[$1]::uuid[], ${LUNDI_DOUALA})`, [s.clientA]);
+        return n > 0;
+      });
+    },
+  },
 ];
 
 /** Migration 0030 (reversements aux précollecteurs, remboursements) présente dans la base ? */
 const avec0030 = (db) => valeur(db, `select to_regclass('public.virements') is not null`);
+
+/** Migration 0034 (compte des passages de la semaine) présente dans la base ? */
+const avec0034 = (db) => valeur(db, `select to_regprocedure('public.passages_faits_semaine(uuid[], date, uuid)') is not null`);
+
+/** Lundi de la semaine en cours, heure de Yaoundé (SQL). */
+const LUNDI_DOUALA = `date_trunc('week', now() at time zone 'Africa/Douala')::date`;
 
 /** Change d'identité au milieu d'une transaction (comme `comme`, sans en ouvrir une). */
 async function devenir(tx, qui) {
@@ -3647,6 +3678,68 @@ export const PARCOURS = [
       } finally {
         await db.query(`delete from public.tournees_precollecte where id = any($1::uuid[])`, [[ids.vide, ids.pointee].filter(Boolean)]);
       }
+    },
+  },
+  // ---- Compte de la semaine (migration 0034) ----
+  {
+    titre: 'Migration 0034 rejouée : contrôle « OK » sur les lignes 1 et 2, deux fois',
+    async jouer(db) {
+      const sql = migration('20261130000034');
+      if (!sql) return;
+      for (let passage = 0; passage < 2; passage++) {
+        const controle = (await db.exec(sql)).at(-1).rows;
+        const ko = controle.filter((r, i) => i < 2 && r.resultat !== 'OK');
+        if (ko.length) throw new Error(JSON.stringify(ko));
+      }
+    },
+  },
+  {
+    titre: 'Compte de la semaine (0034) : l’agent compte aussi le passage fait par une autre équipe ; du lundi 00 h au dimanche 23 h 59 à Yaoundé ; la tournée affichée se met à part ; la semaine commence un lundi',
+    async jouer(db, s) {
+      if (!(await avec0034(db))) return;
+      const constat = await essaiAnnule(db, 'service', async (tx) => {
+        const compter = async (qui, sauf = null) => {
+          await devenir(tx, qui);
+          const n = await valeur(tx, `select coalesce(sum(faits), 0)::int from public.passages_faits_semaine(array[$1]::uuid[], ${LUNDI_DOUALA}, $2)`, [s.clientA, sauf]);
+          await devenir(tx, 'service');
+          return n;
+        };
+        const avant = { agent: await compter(s.employe), gerant: await compter(s.gerantA), admin: await compter(s.admin) };
+        // Chaque passage dans sa propre tournée, sans l'agent dans l'équipe.
+        const passage = async (quand, statut = 'realisee') => {
+          const t = await valeur(tx, `insert into public.tournees_precollecte (entreprise_id, date) values ($1, current_date) returning id`, [s.entA]);
+          await tx.query(`insert into public.collectes (entreprise_id, tournee_id, client_id, date_prevue, statut, motif, realisee_at)
+                          values ($1, $2, $3, current_date, $4, case when $4 = 'non_realisee' then 'Client absent' end, ${quand})`,
+            [s.entA, t, s.clientA, statut]);
+          return t;
+        };
+        const lundi0h = `((${LUNDI_DOUALA})::timestamp at time zone 'Africa/Douala')`;
+        const premiere = await passage(lundi0h); // lundi 00 h 00
+        await passage(`${lundi0h} + interval '7 days' - interval '1 second'`); // dimanche 23 h 59 min 59 s
+        await passage(`${lundi0h} - interval '1 second'`); // dimanche d'avant : hors semaine
+        await passage(`${lundi0h} + interval '7 days'`); // lundi suivant : hors semaine
+        await passage('now()', 'non_realisee'); // pas fait : ne compte pas
+        // Faux lundi : refusé (point de sauvegarde, pour garder la transaction).
+        await devenir(tx, s.gerantA);
+        await tx.exec('savepoint faux_lundi');
+        let mardi = 'accepté';
+        try {
+          await tx.query(`select * from public.passages_faits_semaine(array[$1]::uuid[], ${LUNDI_DOUALA} + 1)`, [s.clientA]);
+        } catch (e) {
+          mardi = e.message;
+        }
+        await tx.exec('rollback to savepoint faux_lundi');
+        await devenir(tx, 'service');
+        return {
+          agent: (await compter(s.employe)) - avant.agent,
+          gerant: (await compter(s.gerantA)) - avant.gerant,
+          admin: (await compter(s.admin)) - avant.admin,
+          sauf: (await compter(s.gerantA, premiere)) - avant.gerant,
+          mardi,
+        };
+      });
+      const attendu = { agent: 2, gerant: 2, admin: 2, sauf: 1, mardi: 'La semaine commence un lundi' };
+      if (JSON.stringify(constat) !== JSON.stringify(attendu)) throw new Error(`compte de la semaine : ${JSON.stringify(constat)}`);
     },
   },
 ];
