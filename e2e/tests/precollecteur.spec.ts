@@ -1,12 +1,22 @@
 import fs from 'node:fs';
 import { request } from '@playwright/test';
-import { compte, emailDe, identifiants, JPEG_1PX } from '../../apps/web/tests/support/fixtures';
+import { compte, emailDe, identifiants, interrupteurCni, JPEG_1PX } from '../../apps/web/tests/support/fixtures';
 import { etat, expect, RUN, SANS_MIGRATION_0011, session, test } from './base';
 
 // Nom unique par exécution : une reprise ne tombe jamais sur le client d'un essai précédent.
 const NOM = `Famille Nouvelle ${Date.now().toString().slice(-8)}`;
 
 test.describe('précollecteur : inscription et démarrage', () => {
+  // La règle du lancement : CNI du responsable EXIGÉE. En production,
+  // l'interrupteur (migration 20261130000035) la rend seulement demandée
+  // pendant les tests de l'équipe ; ce parcours l'ouvre puis le referme.
+  test.beforeAll(async () => {
+    await interrupteurCni(true);
+  });
+  test.afterAll(async () => {
+    await interrupteurCni(false);
+  });
+
   // Retours de l'équipe (08/11/2026) : plus de code d'agrément ; un dossier
   // vérifié par MyKlinTown ouvre la place dans l'annuaire.
   test('s’inscrire → créer son entreprise sans code d’agrément → déposer son dossier → le soumettre', async ({ page }) => {

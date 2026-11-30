@@ -18,7 +18,7 @@ import {
 } from '@/lib/precollecteur/actions';
 import { ETATS_DOSSIER, etatDossier } from '@/lib/dossier';
 import { urlsPieces } from '@/lib/dossier-pieces';
-import { rows, rpc } from '@/lib/server';
+import { parametre, rows, rpc } from '@/lib/server';
 import { dateFr } from '@/lib/format';
 
 export const metadata = { title: 'Dossier et vitrine' };
@@ -29,7 +29,7 @@ export const metadata = { title: 'Dossier et vitrine' };
  */
 export default async function DossierPage() {
   const { supabase, entreprise } = await requireEntreprise();
-  const [{ data: co }, { data: ec }, manque, { data: acc }, { data: cni }] = await Promise.all([
+  const [{ data: co }, { data: ec }, manque, { data: acc }, { data: cni }, cniExigee] = await Promise.all([
     supabase.from('communes').select('id, nom').order('nom'),
     supabase.from('entreprise_communes').select('commune_id, autorisation_path').eq('entreprise_id', entreprise.id),
     rpc(supabase, 'pieces_manquantes', { p_entreprise: entreprise.id }),
@@ -45,6 +45,8 @@ export default async function DossierPage() {
       .select('id, employe_id, face, created_at, effacer_apres')
       .eq('entreprise_id', entreprise.id)
       .is('employe_id', null),
+    // Interrupteur de la migration 20261130000035 : 1 = exigée, 0 = demandée sans bloquer.
+    parametre(supabase, 'cni_responsable_obligatoire', 1),
   ]);
   const cniResponsable = facesParPersonne(rows<PieceIdentite>(cni)).get('responsable');
   const demandes = rows<Accompagnement>(acc);
@@ -167,7 +169,9 @@ export default async function DossierPage() {
 
         <Section
           titre="Pièce d’identité du responsable"
-          sousTitre="Recto et verso de votre carte nationale d’identité : MyKlinTown sait à qui il a affaire, même pour une inscription à distance. Exigée pour la vérification."
+          sousTitre={`Recto et verso de votre carte nationale d’identité : MyKlinTown sait à qui il a affaire, même pour une inscription à distance. ${
+            cniExigee === 1 ? 'Exigée pour la vérification.' : 'Demandée dès maintenant ; elle sera exigée pour la vérification au lancement.'
+          }`}
         >
           <div className="space-y-3">
             <p className="flex items-center gap-2 text-body-sm">

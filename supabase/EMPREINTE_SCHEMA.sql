@@ -17,7 +17,7 @@
 --     des écarts : elles servent à l'analyse.
 --
 -- Fichier GÉNÉRÉ par supabase/tests-securite/empreinte.mjs à partir des
--- migrations du dépôt (dernière : 20261130000034_passages_semaine). Ne pas le modifier à la main :
+-- migrations du dépôt (dernière : 20261130000035_cni_interrupteur). Ne pas le modifier à la main :
 -- après toute nouvelle migration, `npm run empreinte` dans supabase/tests-securite.
 -- Empreinte attendue : 160 fonctions, 60 tables, 114 politiques, 75 déclencheurs, 155 index, 329 contraintes, 23 types, 4 stockages.
 -- =============================================================================
@@ -475,7 +475,7 @@ with attendu (categorie, objet, valeur, migration) as (
     ('fonction', 'encaisser_especes(p_client uuid, p_montant integer)', 'd9d5a73d072a|definer|search_path=public|anon=non|connecte=oui', '20261115000023_paiement_en_ligne_garde_fous'),
     ('fonction', 'enregistrer_paiement_en_ligne(p_reference text)', 'c330bcadc6fb|definer|search_path=public|anon=non|connecte=non', '20261115000023_paiement_en_ligne_garde_fous'),
     ('fonction', 'enregistrer_piece_dossier(p_piece text, p_chemin text, p_commune uuid)', '740ab46ed4db|definer|search_path=public|anon=non|connecte=oui', '20261127000028_autorisation_obligatoire'),
-    ('fonction', 'enregistrer_piece_identite(p_employe uuid, p_face text, p_chemin text, p_information_lue boolean)', 'ed66effde818|definer|search_path=public|anon=non|connecte=oui', '20261130000033_pieces_identite'),
+    ('fonction', 'enregistrer_piece_identite(p_employe uuid, p_face text, p_chemin text, p_information_lue boolean)', '6d64372ab34e|definer|search_path=public|anon=non|connecte=oui', '20261130000035_cni_interrupteur'),
     ('fonction', 'envoyer_position(p_tournee uuid, p_lat double precision, p_lng double precision, p_precision real)', '77f8b8b68597|definer|search_path=public|anon=non|connecte=oui', '20261005000007_espace_employe'),
     ('fonction', 'est_abonne_de(p_entreprise uuid)', '450fbd0f0f5d|definer|search_path=public|anon=non|connecte=oui', '20261118000026_quartiers_signalements_demo'),
     ('fonction', 'est_admin()', '6c1d534a0312|definer|search_path=public|anon=oui|connecte=oui', '20260928000004_pivot_precollecteurs'),
@@ -535,7 +535,7 @@ with attendu (categorie, objet, valeur, migration) as (
     ('fonction', 'part_precollecteur(p_montant integer, p_commission integer, p_a_rembourser integer)', '766afe21bfc6|invoker|search_path=public|anon=non|connecte=oui', '20261129000030_reversements_remboursements'),
     ('fonction', 'passages_faits_semaine(p_clients uuid[], p_lundi date, p_sauf_tournee uuid)', '7910d943e060|definer|search_path=public|anon=non|connecte=oui', '20261130000034_passages_semaine'),
     ('fonction', 'peut_agir_sur_tournee(p_tournee uuid)', 'ef20f4e1c52f|definer|search_path=public|anon=non|connecte=oui', '20261005000007_espace_employe'),
-    ('fonction', 'pieces_manquantes(p_entreprise uuid)', 'cbab81d7be81|invoker|search_path=public|anon=non|connecte=oui', '20261130000033_pieces_identite'),
+    ('fonction', 'pieces_manquantes(p_entreprise uuid)', '065a76e8b8e2|invoker|search_path=public|anon=non|connecte=oui', '20261130000035_cni_interrupteur'),
     ('fonction', 'planifier_tournee(p_entreprise uuid, p_date date, p_perimetre text, p_zone uuid, p_clients uuid[], p_quartiers text[], p_contour jsonb, p_tricycle uuid, p_equipe uuid[], p_notes text)', '29f5d56d13b1|definer|search_path=public|anon=non|connecte=oui', '20261130000032_tournees_sur_carte'),
     ('fonction', 'pointer_passage(p_collecte uuid, p_statut text, p_motif text, p_horodatage timestamp with time zone)', '29f0e2489fb6|definer|search_path=public|anon=non|connecte=oui', '20261019000013_delai_grace_blocage'),
     ('fonction', 'positions_en_direct()', '631a7fbf9cfc|definer|search_path=public|anon=non|connecte=oui', '20261005000007_espace_employe'),
@@ -1071,7 +1071,7 @@ infos (categorie, objet, detail) as (
 select etat, categorie, objet, migration, detail
 from (
   select 0 as rang, 'OK' as etat, 'synthèse' as categorie, 'aucun écart' as objet,
-         '20261130000034_passages_semaine' as migration,
+         '20261130000035_cni_interrupteur' as migration,
          (select count(*) from attendu)::text || ' objets conformes aux migrations' as detail
    where not exists (select 1 from ecarts)
   union all
