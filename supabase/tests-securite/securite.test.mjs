@@ -68,7 +68,8 @@ describe('Invariants (valables pour toute future migration)', () => {
 
   test('fonctions SECURITY DEFINER ouvertes aux visiteurs : uniquement la liste autorisée', async () => {
     // annuaire_precollecteurs (20261109000017) : nom, logo et devise des dossiers validés, rien d'autre.
-    const autorisees = ['annuaire_precollecteurs', 'apercu_invitation', 'est_admin'];
+    // mairies_actives (20261126000027) : un booléen, l'interrupteur des accès Mairie (page d'inscription).
+    const autorisees = ['annuaire_precollecteurs', 'apercu_invitation', 'est_admin', 'mairies_actives'];
     const r = await lignes(`
       select p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace
        where n.nspname = 'public' and p.prosecdef and has_function_privilege('anon', p.oid, 'execute')
@@ -108,7 +109,7 @@ describe('Invariants (valables pour toute future migration)', () => {
   });
 
   test('le compte anonyme ne lit aucune donnée personnelle', async () => {
-    for (const table of ['profiles', 'clients', 'factures', 'paiements_clients', 'employes', 'demandes_abonnement', 'incidents_precollecte', 'positions_tournee', 'acceptations_documents', 'factures_compteurs']) {
+    for (const table of ['profiles', 'clients', 'factures', 'paiements_clients', 'employes', 'demandes_abonnement', 'incidents_precollecte', 'positions_tournee', 'acceptations_documents', 'factures_compteurs', 'pieces_identite']) {
       // 0 ligne (RLS), ou accès refusé d'emblée (droits retirés au rôle anon).
       const n = await comme(db, 'anon', async (tx) => (await tx.query(`select count(*)::int n from public.${table}`)).rows[0].n).catch((e) => {
         if (/permission denied/i.test(e.message)) return 0;

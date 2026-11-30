@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { lireErreur } from '@/lib/erreur-flash';
 import { notFound } from 'next/navigation';
 import { CalendarCheck, CheckCircle2, FileText, Link2, MapPin, MessageCircle, Pencil, Printer, Receipt, ScrollText, UserCheck } from 'lucide-react';
 import { PrecoShell } from '@/components/precollecteur/shell';
@@ -20,27 +21,14 @@ import { origineDemande, row, rows, rpc } from '@/lib/server';
 import { DOCUMENTS, type EtatDocumentClient } from '@/lib/documents';
 import { creerLienPaiementAction } from '@/lib/paiement/actions';
 import { paiementEnLigneDisponible } from '@/lib/paiement/service';
+import { encaissementEnLigneOuvert } from '@/lib/paiement/regles';
 import { qrSvg } from '@/lib/qr';
 import { urlsPreuves } from '@/lib/preuves';
-import {
-  CATEGORIES_INCIDENT,
-  dateFr,
-  dateHeureFr,
-  fcfa,
-  isoJour,
-  joursEntre,
-  messageEcheance,
-  messageRelance,
-  METHODES_PAIEMENT,
-  niveauRelance,
-  STATUT_COLLECTE,
-  STATUT_INCIDENT,
-  statutAbonnement,
-  telInternational,
-  telLisible,
-} from '@/lib/format';
 import { libelleFrequence, libelleTarif } from '@/lib/devis';
+import { passagesFaitsSemaine } from '@/lib/clients-tournee';
+import { compteSemaine, passagesFaitsDansLaSemaine, semaineEnCours } from '@/lib/semaine';
 import type { ClientStatut, Collecte, Facture, Incident, Paiement, Zone } from '@/lib/types';
+import { CATEGORIES_INCIDENT, dateFr, dateHeureFr, fcfa, isoJour, joursEntre, messageEcheance, messageRelance, METHODES_PAIEMENT, niveauRelance, STATUT_COLLECTE, STATUT_INCIDENT, statutAbonnement, telInternational, telLisible } from '@/lib/format';
 
 export const metadata = { title: 'Fiche client' };
 
@@ -52,7 +40,8 @@ export default async function FicheClientPage({
   searchParams: Promise<{ cree?: string; lien?: string; facture?: string; erreur?: string }>;
 }) {
   const { id } = await params;
-  const { cree, lien, facture: factureLien, erreur } = await searchParams;
+  const { cree, lien, facture: factureLien, erreur: idErreur } = await searchParams;
+  const erreur = await lireErreur(idErreur);
   const { supabase, entreprise } = await requireEntreprise();
 
   const { data: c } = await supabase
@@ -63,11 +52,16 @@ export default async function FicheClientPage({
     .maybeSingle();
   const client = row<ClientStatut>(c);
   if (!client) notFound();
-  // Lien de paiement Mobile Money : plateforme configurée ET précollecteur vérifié chez Notch Pay.
-  const enLigne = paiementEnLigneDisponible() && entreprise.paiement_statut === 'actif';
+  // Notes internes : dans une table réservée à l'équipe, hors de la fiche que
+  // lit l'abonné (migration 20261117000025). Avant elle, la note est encore sur la fiche.
+  const { data: note, error: erreurNote } = await supabase.from('clients_notes').select('notes').eq('client_id', client.id).maybeSingle();
+  if (!erreurNote) client.notes = row<{ notes: string }>(note)?.notes ?? client.notes ?? null;
+  // Lien de paiement Mobile Money : plateforme configurée, paiement ouvert, précollecteur vérifié par MyKlinTown.
+  const enLigne = paiementEnLigneDisponible() && encaissementEnLigneOuvert(entreprise);
   const urlLien = lien ? `${await origineDemande()}/payer/${lien}` : null;
 
-  const [fa, pa, co, inc, re, em, za, ch] = await Promise.all([
+  const semaine = semaineEnCours();
+  const [fa, pa, co, inc, re, em, za, ch, ra, sem] = await Promise.all([
     supabase.from('factures').select('*').eq('client_id', id).order('periode_debut', { ascending: false }),
     supabase.from('paiements_clients').select('*').eq('client_id', id).order('created_at', { ascending: false }),
     supabase.from('collectes').select('*').eq('client_id', id).order('date_prevue', { ascending: false }).limit(30),
@@ -76,7 +70,18 @@ export default async function FicheClientPage({
     supabase.from('employes').select('id, nom').eq('entreprise_id', entreprise.id).eq('actif', true),
     supabase.from('zone_affectations').select('zones(*)').eq('entreprise_id', entreprise.id),
     rpc(supabase, 'charte_du_client', { p_client: id }),
+    // Essais refusés de rattachement à ce code (migration 20261113000021) : alerte au gérant.
+    supabase
+      .from('rattachements_essais')
+      .select('created_at')
+      .eq('code', client.code)
+      .eq('reussi', false)
+      .gte('created_at', new Date(Date.now() - 30 * 86_400_000).toISOString())
+      .order('created_at', { ascending: false })
+      .limit(50),
+    passagesFaitsSemaine(supabase, [id], semaine),
   ]);
+  const essaisRefuses = ra.error ? [] : rows<{ created_at: string }>(ra.data);
   // Charte et contrat (migration 20261019000014) : absents si la base ne les connaît pas encore.
   const charte = ch.error ? null : rows<EtatDocumentClient>(ch.data);
   const aFaireAccepter = (charte ?? []).filter((d) => !d.acceptee);
@@ -98,6 +103,12 @@ export default async function FicheClientPage({
     paiements.filter((p) => p.facture_id === fid && (p.statut ?? 'valide') === 'valide').reduce((t, p) => t + p.montant_fcfa, 0);
   const enAttente = factures.filter((f) => f.statut === 'emise');
   const realisees = collectes.filter((x) => x.statut === 'realisee').length;
+  // Passages de la semaine en cours (lundi → dimanche, heure de Yaoundé). Avant
+  // la migration 20261130000034, on compte sur les 30 derniers passages lus ici.
+  const cetteSemaine = compteSemaine(
+    sem ? (sem.get(id) ?? 0) : passagesFaitsDansLaSemaine(collectes, semaine),
+    client.passages_semaine,
+  );
 
   return (
     <PrecoShell path="/precollecteur/clients">
@@ -130,16 +141,16 @@ export default async function FicheClientPage({
             Accepter ouvre son abonnement et émet sa première facture.
           </p>
           <div className="mt-3 flex flex-wrap gap-2">
-            <form action={changerStatutClientAction}>
+            <ActionForm action={changerStatutClientAction}>
               <input type="hidden" name="client_id" value={client.id} />
               <input type="hidden" name="statut" value="actif" />
               <SubmitButton pendingLabel="Validation…">Accepter le client</SubmitButton>
-            </form>
-            <form action={changerStatutClientAction}>
+            </ActionForm>
+            <ActionForm action={changerStatutClientAction}>
               <input type="hidden" name="client_id" value={client.id} />
               <input type="hidden" name="statut" value="resilie" />
               <SubmitButton variant="outline" pendingLabel="…">Refuser</SubmitButton>
-            </form>
+            </ActionForm>
           </div>
         </section>
       )}
@@ -165,9 +176,15 @@ export default async function FicheClientPage({
                 <dt className="text-small text-muted-foreground">Reste dû</dt>
                 <dd className={`num font-semibold ${Number(client.montant_impaye) > 0 ? 'text-terrain-stop' : 'text-brand-ink'}`}>{fcfa(client.montant_impaye)}</dd>
               </div>
-              <div>
-                <dt className="text-small text-muted-foreground">Collectes réalisées</dt>
-                <dd className="num font-semibold text-brand-ink">{realisees} / {collectes.length}</dd>
+              <div data-testid="fiche-semaine">
+                <dt className="text-small text-muted-foreground">Cette semaine</dt>
+                <dd className={`num font-semibold ${cetteSemaine.atteint ? 'text-terrain-ok' : 'text-brand-ink'}`}>
+                  {cetteSemaine.court}
+                </dd>
+                <dd className="text-small text-muted-foreground">
+                  du {dateFr(semaine.lundi, { weekday: 'short', day: 'numeric', month: 'short' })} au{' '}
+                  {dateFr(semaine.dimanche, { weekday: 'short', day: 'numeric', month: 'short' })}
+                </dd>
               </div>
               <div>
                 <dt className="text-small text-muted-foreground">Client depuis</dt>
@@ -198,25 +215,25 @@ export default async function FicheClientPage({
                 </ActionForm>
               )}
               {client.statut === 'actif' && (
-                <form action={changerStatutClientAction}>
+                <ActionForm action={changerStatutClientAction}>
                   <input type="hidden" name="client_id" value={client.id} />
                   <input type="hidden" name="statut" value="suspendu" />
                   <SubmitButton variant="outline" pendingLabel="…">Suspendre le service</SubmitButton>
-                </form>
+                </ActionForm>
               )}
               {(client.statut === 'suspendu' || client.statut === 'resilie') && (
-                <form action={changerStatutClientAction}>
+                <ActionForm action={changerStatutClientAction}>
                   <input type="hidden" name="client_id" value={client.id} />
                   <input type="hidden" name="statut" value="actif" />
                   <SubmitButton variant="outline" pendingLabel="…">Réactiver</SubmitButton>
-                </form>
+                </ActionForm>
               )}
               {client.statut !== 'resilie' && client.statut !== 'demande' && (
-                <form action={changerStatutClientAction}>
+                <ActionForm action={changerStatutClientAction}>
                   <input type="hidden" name="client_id" value={client.id} />
                   <input type="hidden" name="statut" value="resilie" />
                   <SubmitButton variant="ghost" pendingLabel="…">Résilier</SubmitButton>
-                </form>
+                </ActionForm>
               )}
             </div>
           </Section>
@@ -356,7 +373,11 @@ export default async function FicheClientPage({
           </Section>
 
           {/* Collectes */}
-          <Section titre="Historique des passages" sousTitre="30 derniers passages" flush>
+          <Section
+            titre="Historique des passages"
+            sousTitre={collectes.length ? `30 derniers passages · ${realisees} réalisé${realisees > 1 ? 's' : ''} sur ${collectes.length}` : '30 derniers passages'}
+            flush
+          >
             {collectes.length === 0 ? (
               <p className="px-5 py-6 text-body-sm text-muted-foreground">Aucun passage enregistré.</p>
             ) : (
@@ -422,6 +443,13 @@ export default async function FicheClientPage({
             <div className="mx-auto w-44 rounded-lg border border-border p-2" dangerouslySetInnerHTML={{ __html: qr }} />
             <p className="num mt-2 text-center font-semibold tracking-wider text-brand-ink">{client.code}</p>
             <p className="mt-1 text-center text-small text-muted-foreground">Scanné à chaque passage pour prouver le service.</p>
+            {essaisRefuses.length > 0 && (
+              <p role="status" className="mt-3 rounded-md border border-terrain-relance/30 bg-terrain-relance/5 px-3 py-2 text-small text-terrain-relance">
+                {essaisRefuses.length} essai{essaisRefuses.length > 1 ? 's' : ''} refusé{essaisRefuses.length > 1 ? 's' : ''} de
+                rattachement d’un compte à ce code en 30 jours (dernier le {dateHeureFr(essaisRefuses[0]!.created_at)}). Si
+                l’abonné n’a rien tenté, prévenez MyKlinTown.
+              </p>
+            )}
             <Link href={`/precollecteur/clients/${client.id}/etiquette`} className="btn-outline mt-3 w-full">
               <Printer size={16} /> Imprimer l’étiquette
             </Link>

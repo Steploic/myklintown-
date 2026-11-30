@@ -8,12 +8,16 @@ import { EmptyState, PageHeader } from '@/components/ui/blocks';
 import { TourneeRunner, type Passage } from '@/components/precollecteur/tournee-runner';
 import { PositionLive } from '@/components/employe/position-live';
 import { RafraichissementAuto } from '@/components/ui/rafraichissement-auto';
+import { EtatHorsLigne } from '@/components/hors-ligne/etat-hors-ligne';
 import { paiementEnLigneDisponible } from '@/lib/paiement/service';
+import { encaissementEnLigneOuvert, type EntreprisePaiement } from '@/lib/paiement/regles';
 import { requireEmploye } from '@/lib/employe/context';
-import { blocageAuPassage, clientsDeTournee } from '@/lib/clients-tournee';
+import { blocageAuPassage, clientsDeTournee, passagesFaitsSemaine } from '@/lib/clients-tournee';
+import { semaineDuJour } from '@/lib/semaine';
 import { BoutonStatutTournee } from '@/components/precollecteur/bouton-statut-tournee';
-import { row, rows } from '@/lib/server';
+import { row, rows, toutesLesLignes } from '@/lib/server';
 import { dateFr, dateHeureFr, fcfa, STATUT_TOURNEE, statutAbonnement } from '@/lib/format';
+import { libellePerimetre } from '@/lib/tournees-carte';
 
 export const metadata = { title: 'Tournée' };
 
@@ -36,24 +40,31 @@ export default async function TourneeEmploye({
   // La sécurité par ligne ne montre que les tournées de son équipe.
   const { data } = await supabase
     .from('tournees_precollecte')
-    .select('id, date, statut, debut_at, fin_at, zones(nom), tricycles(nom)')
+    // `*` : la tournée seule (aucune donnée d'abonné) ; marche avant comme après la migration 0032.
+    .select('*, zones(nom), tricycles(nom)')
     .eq('id', id)
     .maybeSingle();
   const t = row<{
     id: string; date: string; statut: string; debut_at: string | null; fin_at: string | null;
+    perimetre?: string | null; quartiers?: string[] | null; zone_id: string | null;
     zones: { nom: string } | null; tricycles: { nom: string } | null;
   }>(data);
   if (!t) notFound();
 
   const [eq, co, att] = await Promise.all([
     supabase.from('tournee_equipe').select('employes(nom)').eq('tournee_id', id),
-    supabase.from('collectes').select('id, statut, motif, client_id').eq('tournee_id', id),
-    supabase.from('paiements_clients').select('client_id, montant_fcfa').eq('statut', 'a_valider'),
+    toutesLesLignes((de, a) => supabase.from('collectes').select('id, statut, motif, client_id').eq('tournee_id', id).order('id').range(de, a)),
+    toutesLesLignes((de, a) => supabase.from('paiements_clients').select('id, client_id, montant_fcfa').eq('statut', 'a_valider').order('id').range(de, a)),
   ]);
   const equipe = rows<{ employes: { nom: string } | null }>(eq.data).map((e) => e.employes?.nom).filter(Boolean).sort();
   const collectes = rows<{ id: string; statut: Passage['statut']; motif: string | null; client_id: string }>(co.data);
   const ids = collectes.map((c) => c.client_id);
-  const [cl, blocage] = await Promise.all([clientsDeTournee(supabase, ids), blocageAuPassage(supabase)]);
+  const [cl, blocage, ailleurs] = await Promise.all([
+    clientsDeTournee(supabase, ids),
+    blocageAuPassage(supabase),
+    // Passages de la semaine faits par d'autres équipes compris (la base les compte pour l'agent).
+    passagesFaitsSemaine(supabase, ids, semaineDuJour(t.date), t.id),
+  ]);
 
   // Espèces déjà reçues mais pas encore validées : on ne les redemande pas.
   const enAttente = new Map<string, number>();
@@ -68,14 +79,24 @@ export default async function TourneeEmploye({
   );
   const passages: Passage[] = collectes
     .filter((c) => clients.has(c.client_id))
-    .map((c) => ({ id: c.id, statut: c.statut, motif: c.motif, client: clients.get(c.client_id)! }));
+    .map((c) => ({
+      id: c.id,
+      statut: c.statut,
+      motif: c.motif,
+      client: clients.get(c.client_id)!,
+      faitsAilleurs: ailleurs ? (ailleurs.get(c.client_id) ?? 0) : undefined,
+    }));
   const totalAttente = [...enAttente.entries()].filter(([cid]) => clients.has(cid)).reduce((s, [, m]) => s + m, 0);
 
-  // Mobile Money sur le téléphone du ménage : précollecteur vérifié chez Notch Pay.
+  // Mobile Money sur le téléphone du ménage : paiement ouvert, précollecteur vérifié par MyKlinTown.
   let enLigne = false;
   if (paiementEnLigneDisponible()) {
-    const { data: e } = await supabase.from('entreprises').select('paiement_statut').eq('id', entreprise.id).maybeSingle();
-    enLigne = row<{ paiement_statut: string }>(e)?.paiement_statut === 'actif';
+    const { data: e } = await supabase
+      .from('entreprises')
+      .select('paiement_statut, dossier_statut, statut')
+      .eq('id', entreprise.id)
+      .maybeSingle();
+    enLigne = encaissementEnLigneOuvert(row<EntreprisePaiement>(e));
   }
   const s = STATUT_TOURNEE[t.statut] ?? STATUT_TOURNEE.planifiee!;
   const modifiable = t.statut === 'planifiee' || t.statut === 'en_cours';
@@ -88,7 +109,7 @@ export default async function TourneeEmploye({
         sousTitre={
           <span className="flex flex-wrap items-center gap-2">
             <span className={s.chip}>{s.label}</span>
-            {[t.zones?.nom ?? 'Tous les clients', t.tricycles?.nom].filter(Boolean).join(' · ')}
+            {[libellePerimetre(t, t.zones?.nom), t.tricycles?.nom].filter(Boolean).join(' · ')}
             {t.debut_at && <span className="text-small">· départ {dateHeureFr(t.debut_at)}</span>}
           </span>
         }
@@ -107,6 +128,7 @@ export default async function TourneeEmploye({
           </>
         }
       />
+      <EtatHorsLigne version={t.statut} />
 
       <p className="mb-4 flex flex-wrap items-center gap-2 text-body-sm text-muted-foreground">
         <Users size={16} aria-hidden /> Équipe : <strong className="text-brand-ink">{equipe.join(', ') || '—'}</strong>

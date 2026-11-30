@@ -1,12 +1,14 @@
 import Link from 'next/link';
-import { Download, Search, UserPlus, Users } from 'lucide-react';
+import { CalendarCheck, Download, FileSpreadsheet, QrCode, Search, UserPlus, Users } from 'lucide-react';
 import { cn } from '@myklintown/ui';
 import { PrecoShell } from '@/components/precollecteur/shell';
 import { EmptyState, PageHeader } from '@/components/ui/blocks';
 import { requireEntreprise } from '@/lib/precollecteur/context';
-import { rows } from '@/lib/server';
+import { rows, toutesLesLignes } from '@/lib/server';
 import { dateFr, fcfa, statutAbonnement, STATUTS_A_FACTURER, telLisible } from '@/lib/format';
 import { libelleTarif } from '@/lib/devis';
+import { passagesFaitsSemaine } from '@/lib/clients-tournee';
+import { compteSemaine, semaineEnCours, type CompteSemaine } from '@/lib/semaine';
 import type { ClientStatut } from '@/lib/types';
 
 export const metadata = { title: 'Clients' };
@@ -44,11 +46,10 @@ export default async function ClientsPage({
 }) {
   const { filtre = 'tous', q = '' } = await searchParams;
   const { supabase, entreprise } = await requireEntreprise();
-  const { data } = await supabase
-    .from('v_clients_statut')
-    .select('*')
-    .eq('entreprise_id', entreprise.id)
-    .order('nom');
+  // Tous les clients, au-delà des 1 000 lignes que l'API renvoie en une fois.
+  const { data } = await toutesLesLignes((de, a) =>
+    supabase.from('v_clients_statut').select('*').eq('entreprise_id', entreprise.id).order('nom').order('id').range(de, a),
+  );
   const tous = rows<ClientStatut>(data);
   const recherche = q.trim().toLowerCase();
   const liste = tous
@@ -59,6 +60,11 @@ export default async function ClientsPage({
         [c.nom, c.telephone, c.code, c.quartier].some((v) => v?.toLowerCase().includes(recherche)),
     );
   const compte = (f: string) => tous.filter((c) => filtrer(c, f)).length;
+  // Passages de la semaine en cours, pour les abonnés servis (fiches actives).
+  const actifs = liste.filter((c) => c.statut === 'actif');
+  const faits = await passagesFaitsSemaine(supabase, actifs.map((c) => c.id), semaineEnCours());
+  const semaineDe = (c: ClientStatut): CompteSemaine | null =>
+    faits && c.statut === 'actif' ? compteSemaine(faits.get(c.id) ?? 0, c.passages_semaine) : null;
 
   return (
     <PrecoShell path="/precollecteur/clients">
@@ -70,6 +76,12 @@ export default async function ClientsPage({
             <a href="/precollecteur/clients/export" className="btn-outline">
               <Download size={16} /> Exporter
             </a>
+            <Link href="/precollecteur/clients/import" className="btn-outline">
+              <FileSpreadsheet size={16} /> Importer (Excel)
+            </Link>
+            <Link href="/precollecteur/clients/planche" className="btn-outline">
+              <QrCode size={16} /> Planche QR (imprimeur)
+            </Link>
             <Link href="/precollecteur/clients/nouveau" className="btn-primary">
               <UserPlus size={16} /> Nouveau client
             </Link>
@@ -123,6 +135,7 @@ export default async function ClientsPage({
           <ul className="space-y-2 md:hidden">
             {liste.map((c) => {
               const s = statutAbonnement(c.statut_abonnement);
+              const sem = semaineDe(c);
               return (
                 <li key={c.id}>
                   <Link href={`/precollecteur/clients/${c.id}`} className="card-soft flex items-center gap-3 p-3.5">
@@ -139,6 +152,11 @@ export default async function ClientsPage({
                       <span className="block truncate text-small text-muted-foreground">
                         {[c.quartier, c.plan_prix != null && libelleTarif(c.plan_prix, c.plan_duree_mois)].filter(Boolean).join(' · ') || c.code}
                       </span>
+                      {sem && (
+                        <span className={cn('mt-0.5 flex items-center gap-1 text-small', sem.atteint ? 'font-semibold text-terrain-ok' : 'text-muted-foreground')}>
+                          <CalendarCheck size={12} aria-hidden /> {sem.libelle}
+                        </span>
+                      )}
                     </span>
                     <span className="flex flex-col items-end gap-1">
                       <span className={s.chip}>{s.label}</span>
@@ -161,6 +179,7 @@ export default async function ClientsPage({
                   <th>Quartier · zone</th>
                   <th>Tarif</th>
                   <th>Abonnement</th>
+                  <th>Cette semaine</th>
                   <th>Couvert jusqu’au</th>
                   <th className="text-right">Reste dû</th>
                 </tr>
@@ -168,6 +187,7 @@ export default async function ClientsPage({
               <tbody>
                 {liste.map((c) => {
                   const s = statutAbonnement(c.statut_abonnement);
+                  const sem = semaineDe(c);
                   return (
                     <tr key={c.id}>
                       <td>
@@ -185,6 +205,9 @@ export default async function ClientsPage({
                       </td>
                       <td className="num">{c.plan_prix != null ? libelleTarif(c.plan_prix, c.plan_duree_mois) : '—'}</td>
                       <td><span className={s.chip}>{s.label}</span></td>
+                      <td className={cn('num', sem?.atteint ? 'font-semibold text-terrain-ok' : 'text-muted-foreground')}>
+                        {sem?.court ?? '—'}
+                      </td>
                       <td className="num text-muted-foreground">{dateFr(c.couverture_fin)}</td>
                       <td className={cn('num text-right font-semibold', Number(c.montant_impaye) > 0 ? 'text-terrain-stop' : 'text-muted-foreground')}>
                         {Number(c.montant_impaye) > 0 ? fcfa(c.montant_impaye) : '—'}

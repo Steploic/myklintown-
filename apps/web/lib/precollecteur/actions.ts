@@ -1,16 +1,19 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
+import { redirigerAvecErreur } from '@/lib/erreur-flash';
 import { redirect } from 'next/navigation';
-import { getSupabase, parametre, row, rows, rpc, type Supa } from '@/lib/server';
+import { getSupabase, parametre, row, rows, rpc, toutesLesLignes, type Supa } from '@/lib/server';
 import { requireEntreprise } from './context';
-import { ajouterJours, ajouterMois, dateFr, estErreurReseau, fcfa, isoJour, MESSAGE_RESEAU, STATUTS_A_FACTURER } from '@/lib/format';
 import { cheminInterne, normaliserNom, periodeFacture } from '@/lib/metier';
 import { CATEGORIES_CHARGES, MONTANT_MAX, lireMontant, moisValide } from '@/lib/charges';
 import { enregistrerAcceptation } from '@/lib/acceptations';
 import { estTypeDocument } from '@/lib/documents';
 import { lireQuartiers, type Piece } from '@/lib/dossier';
-import type { ActionState, ClientStatut, Plan } from '@/lib/types';
+import { lireChoix, type ClientPlanif } from '@/lib/tournees-carte';
+import { analyserImport, assainirLigne, clesExistants, MAX_LIGNES_IMPORT, type EtatLigne, type LigneBrute, type ZoneImport } from '@/lib/import-clients';
+import type { ActionState, ClientStatut, GeoPolygon, Plan } from '@/lib/types';
+import { ajouterJours, ajouterMois, dateFr, fcfa, isoJour, STATUTS_A_FACTURER, messageLisible, statutAbonnement } from '@/lib/format';
 
 const txt = (fd: FormData, k: string) => {
   const v = String(fd.get(k) ?? '').trim();
@@ -28,14 +31,9 @@ function rafraichir() {
   revalidatePath('/employe', 'layout');
 }
 
+/** Message de la base présentable à l’utilisateur (voir `messageLisible`). */
 function erreurLisible(message: string | undefined): string {
-  if (!message) return 'Une erreur est survenue.';
-  if (estErreurReseau({ message })) return MESSAGE_RESEAU;
-  if (/row-level security|42501|permission/i.test(message)) {
-    return 'Action refusée : vos droits ne le permettent pas.';
-  }
-  if (/duplicate key/i.test(message)) return 'Cet élément existe déjà.';
-  return message;
+  return messageLisible(message);
 }
 
 // =============================================================================
@@ -75,15 +73,29 @@ export async function creerEntrepriseAction(_p: ActionState, fd: FormData): Prom
 // Dossier et vitrine (migration 20261109000017)
 // =============================================================================
 
+/**
+ * Sur un dossier vérifié, changer le nom, le siège, le NIU, le RCCM ou
+ * l'adresse fiscale le renvoie en vérification (migrations 0017 et 0024) :
+ * le précollecteur est prévenu.
+ */
+function messageIdentite(avant: string | undefined, apres: string | undefined, ok: string): string {
+  return avant === 'valide' && apres === 'soumis' ? `${ok} Votre dossier repasse en vérification par MyKlinTown.` : ok;
+}
+
 /** NIU et siège social depuis le dossier. Sur un dossier vérifié, la base le renvoie en vérification. */
 export async function majIdentiteAction(_p: ActionState, fd: FormData): Promise<ActionState> {
   const { supabase, entreprise } = await requireEntreprise();
   const niu = txt(fd, 'niu')?.replace(/[\s.-]+/g, '').toUpperCase() ?? null;
   if (niu && !/^[A-Z0-9]{6,30}$/.test(niu)) return { error: 'NIU illisible : lettres et chiffres seulement (ex. M012345678901A).' };
-  const { error } = await supabase.from('entreprises').update({ niu, siege: txt(fd, 'siege') }).eq('id', entreprise.id);
+  const { data, error } = await supabase
+    .from('entreprises')
+    .update({ niu, siege: txt(fd, 'siege') })
+    .eq('id', entreprise.id)
+    .select('dossier_statut')
+    .maybeSingle();
   if (error) return { error: erreurLisible(error.message) };
   rafraichir();
-  return { ok: 'Identité enregistrée.' };
+  return { ok: messageIdentite(entreprise.dossier_statut, row<{ dossier_statut: string }>(data)?.dossier_statut, 'Identité enregistrée.') };
 }
 
 export async function majVitrineAction(_p: ActionState, fd: FormData): Promise<ActionState> {
@@ -139,13 +151,15 @@ export async function majEntrepriseAction(_p: ActionState, fd: FormData): Promis
   if (niu && niu.length > 30) return { error: 'NIU trop long (30 caractères au plus).' };
   if (rccm && rccm.length > 60) return { error: 'Numéro RCCM trop long (60 caractères au plus).' };
   if (adresseFiscale && adresseFiscale.length > 300) return { error: 'Adresse fiscale trop longue (300 caractères au plus).' };
-  const { error } = await supabase
+  const { data, error } = await supabase
     .from('entreprises')
     .update({ nom, telephone: txt(fd, 'telephone'), siege: txt(fd, 'siege'), niu, rccm, adresse_fiscale: adresseFiscale })
-    .eq('id', entreprise.id);
+    .eq('id', entreprise.id)
+    .select('dossier_statut')
+    .maybeSingle();
   if (error) return { error: erreurLisible(error.message) };
   rafraichir();
-  return { ok: 'Informations enregistrées.' };
+  return { ok: messageIdentite(entreprise.dossier_statut, row<{ dossier_statut: string }>(data)?.dossier_statut, 'Informations enregistrées.') };
 }
 
 /** Tarif saisi (fiche client ou devis) : montant par facture, période, passages, sacs. */
@@ -191,7 +205,7 @@ export async function retirerDevisAction(fd: FormData) {
   const { supabase } = await requireEntreprise();
   const { error } = await rpc(supabase, 'retirer_devis', { p_devis: String(fd.get('devis_id')) });
   rafraichir();
-  if (error) redirect(`/precollecteur/demandes?erreur=${encodeURIComponent(error.message)}`);
+  if (error) return redirigerAvecErreur('/precollecteur/demandes', erreurLisible(error.message));
 }
 
 // =============================================================================
@@ -265,6 +279,11 @@ async function emettreFacturePour(
     })
     .select('numero')
     .single();
+  // Deux émissions simultanées (deux onglets, « Générer » pendant une émission) :
+  // la base n'en garde qu'une (migration 20261112000020).
+  if (error && /factures_une_emise_par_client/.test(error.message)) {
+    return { error: 'Une facture est déjà en attente de paiement pour ce client.' };
+  }
   if (error) return { error: erreurLisible(error.message) };
   return { numero: row<{ numero: string }>(f)?.numero };
 }
@@ -280,11 +299,15 @@ export async function emettreFactureAction(_p: ActionState, fd: FormData): Promi
 /** Rappels d'échéance : facture la période suivante de tous les clients qui arrivent au bout. */
 export async function genererFacturesAction(_p: ActionState, _fd: FormData): Promise<ActionState> {
   const { supabase, entreprise } = await requireEntreprise();
-  const { data } = await supabase
-    .from('v_clients_statut')
-    .select('id, statut_abonnement, nb_impayees')
-    .eq('entreprise_id', entreprise.id)
-    .eq('statut', 'actif');
+  const { data } = await toutesLesLignes((de, a) =>
+    supabase
+      .from('v_clients_statut')
+      .select('id, statut_abonnement, nb_impayees')
+      .eq('entreprise_id', entreprise.id)
+      .eq('statut', 'actif')
+      .order('id')
+      .range(de, a),
+  );
   const cibles = rows<Pick<ClientStatut, 'id' | 'statut_abonnement' | 'nb_impayees'>>(data).filter(
     (c) =>
       Number(c.nb_impayees) === 0 &&
@@ -345,6 +368,23 @@ export async function enregistrerPaiementAction(_p: ActionState, fd: FormData): 
     return { error: 'Pour un paiement Mobile Money ou un virement, saisissez la référence de la transaction.' };
   }
 
+  // Jamais au-delà du reste dû (encaissements validés et espèces à valider
+  // déduits) : 35 000 au lieu de 3 500 réglait la facture et gonflait le chiffre
+  // du mois. La base refuse aussi (migration 20261112000020).
+  const { data: dp } = await supabase
+    .from('paiements_clients')
+    .select('montant_fcfa')
+    .eq('facture_id', facture.id)
+    .in('statut', ['valide', 'a_valider']);
+  const reste = facture.montant_fcfa - rows<{ montant_fcfa: number }>(dp).reduce((s, p) => s + p.montant_fcfa, 0);
+  if (Math.round(montant) > reste) {
+    return {
+      error: reste > 0
+        ? `Le reste dû sur cette facture est de ${fcfa(reste)} : un encaissement ne peut pas le dépasser.`
+        : 'Cette facture est déjà entièrement réglée (espèces à valider comprises).',
+    };
+  }
+
   const { error } = await supabase.from('paiements_clients').insert({
     facture_id: facture.id,
     entreprise_id: entreprise.id,
@@ -368,13 +408,15 @@ export async function enregistrerPaiementAction(_p: ActionState, fd: FormData): 
 }
 
 /** Espèces reçues par un employé : le gérant les valide (la facture se règle) ou les rejette. */
-export async function validerPaiementAction(fd: FormData) {
+export async function validerPaiementAction(_p: ActionState, fd: FormData): Promise<ActionState> {
   const { supabase } = await requireEntreprise();
-  await rpc(supabase, 'valider_paiement', {
+  const { error } = await rpc(supabase, 'valider_paiement', {
     p_paiement: String(fd.get('paiement_id')),
     p_valider: fd.get('decision') === 'valider',
   });
+  if (error) return { error: erreurLisible(error.message) };
   rafraichir();
+  return {};
 }
 
 export async function enregistrerRelanceAction(input: {
@@ -451,6 +493,80 @@ export async function creerClientAction(_p: ActionState, fd: FormData): Promise<
   redirect(`/precollecteur/clients/${id}?cree=1`);
 }
 
+async function parLots<T>(elements: T[], taille: number, f: (x: T) => Promise<void>) {
+  for (let i = 0; i < elements.length; i += taille) await Promise.all(elements.slice(i, i + taille).map(f));
+}
+
+export interface ResultatImport {
+  error?: string;
+  crees?: number;
+  /** Date de création commune des fiches créées : la planche de leurs étiquettes s'en sert. */
+  depuis?: string;
+  ecartees?: { numero: number; raison: string }[];
+  factures?: number;
+  facturesEnEchec?: number;
+}
+
+/**
+ * Import d'un tableur de clients (recensement terrain → plateforme). Le
+ * navigateur lit le fichier et montre l'aperçu ; ici, tout est revalidé avec
+ * les mêmes règles et contre les clients déjà enregistrés, puis inséré en un
+ * seul ordre (tout ou rien).
+ */
+export async function importerClientsAction(input: { lignes: unknown; facturer?: unknown }): Promise<ResultatImport> {
+  const { supabase, entreprise } = await requireEntreprise();
+  const brutes = Array.isArray(input?.lignes) ? input.lignes : [];
+  if (!brutes.length) return { error: 'Aucune ligne à importer.' };
+  if (brutes.length > MAX_LIGNES_IMPORT) return { error: `${MAX_LIGNES_IMPORT} clients au plus par import : découpez le fichier.` };
+  const lignes = brutes.map(assainirLigne).filter((l): l is LigneBrute => !!l);
+
+  const za = await supabase.from('zone_affectations').select('zones(id, nom)').eq('entreprise_id', entreprise.id);
+  if (za.error) return { error: erreurLisible(za.error.message) };
+  const zones = rows<{ zones: ZoneImport | null }>(za.data)
+    .map((a) => a.zones)
+    .filter((z): z is ZoneImport => !!z);
+  const deja = await toutesLesLignes<{ nom: string | null; quartier: string | null; telephone: string | null }>((de, a) =>
+    supabase.from('clients').select('nom, quartier, telephone').eq('entreprise_id', entreprise.id).order('id').range(de, a),
+  );
+  if (deja.error) return { error: erreurLisible(deja.error.message) };
+
+  const analyse = analyserImport(lignes, zones, clesExistants(deja.data));
+  const prets = analyse.filter((l): l is Extract<EtatLigne, { etat: 'pret' }> => l.etat === 'pret');
+  const ecartees = analyse
+    .filter((l) => l.etat !== 'pret')
+    .map((l) => ({ numero: l.numero, raison: l.etat === 'erreur' ? l.erreurs.join(' ') : l.etat === 'doublon' ? l.raison : '' }));
+  if (!prets.length) return { error: 'Aucune ligne n’est prête à être importée.', ecartees };
+
+  // Zone déduite de la position, comme pour une fiche saisie à la main.
+  await parLots(prets, 8, async (l) => {
+    if (!l.client.zone_id) l.client.zone_id = await zoneDuPoint(supabase, l.client.lat, l.client.lng);
+  });
+
+  const { data, error } = await supabase
+    .from('clients')
+    .insert(prets.map((l) => ({ entreprise_id: entreprise.id, ...l.client, statut: 'actif' })))
+    .select('id, created_at');
+  if (error) return { error: erreurLisible(error.message), ecartees };
+  const crees = rows<{ id: string; created_at: string }>(data);
+
+  let factures = 0;
+  let facturesEnEchec = 0;
+  if (input.facturer === true) {
+    await parLots(crees, 8, async (c) => {
+      const r = await emettreFacturePour(supabase, entreprise.id, c.id);
+      if (r.error) facturesEnEchec++;
+      else factures++;
+    });
+  }
+  rafraichir();
+  return {
+    crees: crees.length,
+    depuis: crees.map((c) => c.created_at).sort()[0],
+    ecartees,
+    ...(input.facturer === true ? { factures, facturesEnEchec } : {}),
+  };
+}
+
 /** Fiche client : la charte et le contrat ont été remis sur papier et acceptés. */
 export async function enregistrerRemiseCharteAction(_p: ActionState, fd: FormData): Promise<ActionState> {
   const { supabase } = await requireEntreprise();
@@ -487,24 +603,34 @@ export async function majClientAction(_p: ActionState, fd: FormData): Promise<Ac
     .eq('id', id)
     .eq('entreprise_id', entreprise.id);
   if (error) return { error: erreurLisible(error.message) };
+  // Notes internes (migration 20261117000025) : une note saisie sur la fiche
+  // est déplacée par la base dans `clients_notes` ; une note vidée s'y retire
+  // ici. Sans effet tant que la migration n'est pas jouée.
+  if (!txt(fd, 'notes')) await supabase.from('clients_notes').delete().eq('client_id', id).eq('entreprise_id', entreprise.id);
   rafraichir();
   return { ok: 'Fiche client mise à jour.' };
 }
 
-export async function changerStatutClientAction(fd: FormData) {
+export async function changerStatutClientAction(_p: ActionState, fd: FormData): Promise<ActionState> {
   const { supabase, entreprise } = await requireEntreprise();
   const id = String(fd.get('client_id'));
   const statut = String(fd.get('statut'));
-  if (!['actif', 'suspendu', 'resilie'].includes(statut)) return;
+  if (!['actif', 'suspendu', 'resilie'].includes(statut)) return { error: 'Statut inconnu.' };
 
-  const { data: avant } = await supabase.from('clients').select('statut').eq('id', id).single();
-  await supabase.from('clients').update({ statut }).eq('id', id).eq('entreprise_id', entreprise.id);
+  const { data: avant } = await supabase.from('clients').select('statut').eq('id', id).eq('entreprise_id', entreprise.id).maybeSingle();
+  const { data: maj, error } = await supabase.from('clients').update({ statut }).eq('id', id).eq('entreprise_id', entreprise.id).select('id');
+  if (error) return { error: erreurLisible(error.message) };
+  if (!rows(maj).length) return { error: 'Client introuvable : rechargez la page.' };
 
   // Accepter une demande en ligne = ouvrir l'abonnement : on émet la première facture.
   if (row<{ statut: string }>(avant)?.statut === 'demande' && statut === 'actif') {
-    await emettreFacturePour(supabase, entreprise.id, id);
+    const r = await emettreFacturePour(supabase, entreprise.id, id);
+    rafraichir();
+    if (r.error) return { error: `Client accepté, mais la première facture n’a pas pu être émise : ${r.error}` };
+    return {};
   }
   rafraichir();
+  return {};
 }
 
 // =============================================================================
@@ -526,14 +652,18 @@ export async function creerEmployeAction(_p: ActionState, fd: FormData): Promise
   return { ok: `${nom} a rejoint l’équipe.` };
 }
 
-export async function basculerEmployeAction(fd: FormData) {
+export async function basculerEmployeAction(_p: ActionState, fd: FormData): Promise<ActionState> {
   const { supabase, entreprise } = await requireEntreprise();
-  await supabase
+  const { data, error } = await supabase
     .from('employes')
     .update({ actif: fd.get('actif') === 'true' })
     .eq('id', String(fd.get('employe_id')))
-    .eq('entreprise_id', entreprise.id);
+    .eq('entreprise_id', entreprise.id)
+    .select('id');
+  if (error) return { error: erreurLisible(error.message) };
+  if (!rows(data).length) return { error: 'Employé introuvable : rechargez la page.' };
   rafraichir();
+  return {};
 }
 
 /**
@@ -545,14 +675,17 @@ export async function inviterEmployeAction(fd: FormData) {
   const employeId = String(fd.get('employe_id'));
   const { error } = await rpc(supabase, 'creer_invitation_employe', { p_employe: employeId });
   rafraichir();
-  redirect(`/precollecteur/flotte?${error ? `erreur=${encodeURIComponent(erreurLisible(error.message))}` : `invite=${employeId}`}#employe-${employeId}`);
+  if (error) return redirigerAvecErreur(`/precollecteur/flotte#employe-${employeId}`, erreurLisible(error.message));
+  redirect(`/precollecteur/flotte?invite=${employeId}#employe-${employeId}`);
 }
 
 /** Départ d'un employé : son compte perd l'accès, sa fiche et son historique restent. */
-export async function retirerAccesEmployeAction(fd: FormData) {
+export async function retirerAccesEmployeAction(_p: ActionState, fd: FormData): Promise<ActionState> {
   const { supabase } = await requireEntreprise();
-  await rpc(supabase, 'retirer_acces_employe', { p_employe: String(fd.get('employe_id')) });
+  const { error } = await rpc(supabase, 'retirer_acces_employe', { p_employe: String(fd.get('employe_id')) });
+  if (error) return { error: erreurLisible(error.message) };
   rafraichir();
+  return {};
 }
 
 export async function creerTricycleAction(_p: ActionState, fd: FormData): Promise<ActionState> {
@@ -570,23 +703,27 @@ export async function creerTricycleAction(_p: ActionState, fd: FormData): Promis
   return { ok: `${nom} ajouté à la flotte.` };
 }
 
-export async function statutTricycleAction(fd: FormData) {
+export async function statutTricycleAction(_p: ActionState, fd: FormData): Promise<ActionState> {
   const { supabase, entreprise } = await requireEntreprise();
   const statut = String(fd.get('statut'));
-  if (!['actif', 'maintenance', 'hors_service'].includes(statut)) return;
-  await supabase
+  if (!['actif', 'maintenance', 'hors_service'].includes(statut)) return { error: 'État inconnu.' };
+  const { data, error } = await supabase
     .from('tricycles')
     .update({ statut })
     .eq('id', String(fd.get('tricycle_id')))
-    .eq('entreprise_id', entreprise.id);
+    .eq('entreprise_id', entreprise.id)
+    .select('id');
+  if (error) return { error: erreurLisible(error.message) };
+  if (!rows(data).length) return { error: 'Tricycle introuvable : rechargez la page.' };
   rafraichir();
+  return {};
 }
 
-export async function affecterEmployeAction(fd: FormData) {
+export async function affecterEmployeAction(_p: ActionState, fd: FormData): Promise<ActionState> {
   const { supabase, entreprise } = await requireEntreprise();
   const tricycle_id = String(fd.get('tricycle_id'));
   const employe_id = String(fd.get('employe_id') ?? '');
-  if (!employe_id) return;
+  if (!employe_id) return { error: 'Choisissez l’employé à affecter.' };
   // La RLS vérifie le tricycle ; l'employé doit lui aussi être de la maison.
   const { data: e } = await supabase
     .from('employes')
@@ -594,77 +731,94 @@ export async function affecterEmployeAction(fd: FormData) {
     .eq('id', employe_id)
     .eq('entreprise_id', entreprise.id)
     .maybeSingle();
-  if (!e) return;
-  await supabase.from('tricycle_employes').upsert({ tricycle_id, employe_id });
+  if (!e) return { error: 'Employé introuvable : rechargez la page.' };
+  const { error } = await supabase.from('tricycle_employes').upsert({ tricycle_id, employe_id });
+  if (error) return { error: erreurLisible(error.message) };
   rafraichir();
+  return {};
 }
 
-export async function retirerEmployeAction(fd: FormData) {
+export async function retirerEmployeAction(_p: ActionState, fd: FormData): Promise<ActionState> {
   const { supabase } = await requireEntreprise();
-  await supabase
+  const { error } = await supabase
     .from('tricycle_employes')
     .delete()
     .eq('tricycle_id', String(fd.get('tricycle_id')))
     .eq('employe_id', String(fd.get('employe_id')));
+  if (error) return { error: erreurLisible(error.message) };
   rafraichir();
+  return {};
 }
 
 // =============================================================================
 // Tournées et collectes
 // =============================================================================
 
+/**
+ * Planifier une tournée : tous les clients actifs, une zone, ou un choix sur la
+ * carte (secteur tracé, quartiers, repères touchés). La base crée la tournée,
+ * son équipe et ses passages « prévus » en une seule fois (`planifier_tournee`,
+ * migration 20261130000032) : plus de tournée à moitié créée à effacer.
+ */
 export async function planifierTourneeAction(_p: ActionState, fd: FormData): Promise<ActionState> {
   const { supabase, entreprise } = await requireEntreprise();
+  const choix = lireChoix(fd);
+  if ('erreur' in choix) return { error: choix.erreur };
   const date = txt(fd, 'date') ?? isoJour();
-  const zoneId = txt(fd, 'zone_id');
-  const tricycleId = txt(fd, 'tricycle_id');
-  // Équipe (chauffeur, ramasseur…) définie à l'avance ; à défaut, l'équipage du tricycle.
-  let equipe = fd.getAll('equipe').map(String).filter(Boolean);
-  if (equipe.length === 0 && tricycleId) {
-    const { data: eq } = await supabase.from('tricycle_employes').select('employe_id').eq('tricycle_id', tricycleId);
-    equipe = rows<{ employe_id: string }>(eq).map((e) => e.employe_id);
-  }
-  const employeId = equipe[0] ?? null;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return { error: 'Date de la tournée invalide.' };
+  // Équipe (chauffeur, ramasseur…) dans l'ordre de la liste ; personne : l'équipage du tricycle.
+  const equipe = [...new Set(fd.getAll('equipe').map(String).filter(Boolean))];
 
-  const { data: t, error } = await supabase
-    .from('tournees_precollecte')
-    .insert({
-      entreprise_id: entreprise.id,
-      date,
-      zone_id: zoneId,
-      tricycle_id: tricycleId,
-      employe_id: employeId,
-      notes: txt(fd, 'notes'),
-    })
-    .select('id')
-    .single();
-  if (error) return { error: erreurLisible(error.message) };
-  const tourneeId = row<{ id: string }>(t)!.id;
-  if (equipe.length) {
-    const { error: e2 } = await supabase
-      .from('tournee_equipe')
-      .insert(equipe.map((id) => ({ tournee_id: tourneeId, employe_id: id, entreprise_id: entreprise.id })));
-    if (e2) return { error: erreurLisible(e2.message) };
-  }
-
-  // Les passages prévus = tous les clients actifs de la zone (ou de l'entreprise).
-  let q = supabase.from('clients').select('id').eq('entreprise_id', entreprise.id).eq('statut', 'actif');
-  if (zoneId) q = q.eq('zone_id', zoneId);
-  const { data: cl } = await q;
-  const clients = rows<{ id: string }>(cl);
-  if (clients.length) {
-    await supabase.from('collectes').insert(
-      clients.map((c) => ({
-        entreprise_id: entreprise.id,
-        tournee_id: tourneeId,
-        client_id: c.id,
-        date_prevue: date,
-        employe_id: employeId,
-      })),
-    );
-  }
+  const { data, error } = await rpc(supabase, 'planifier_tournee', {
+    p_entreprise: entreprise.id,
+    p_date: date,
+    p_perimetre: choix.perimetre,
+    p_zone: choix.zoneId,
+    p_clients: choix.perimetre === 'choix' ? choix.clients : null,
+    p_quartiers: choix.quartiers.length ? choix.quartiers : null,
+    p_contour: choix.contour,
+    p_tricycle: txt(fd, 'tricycle_id'),
+    p_equipe: equipe.length ? equipe : null,
+    p_notes: txt(fd, 'notes'),
+  });
+  if (error) return { error: `Tournée non créée : ${erreurLisible(error.message)}` };
+  const tourneeId = typeof data === 'string' ? data : null;
+  if (!tourneeId) return { error: 'Tournée non créée : réessayez.' };
   rafraichir();
   redirect(`/precollecteur/tournees/${tourneeId}`);
+}
+
+/**
+ * Clients actifs de l'entreprise pour la carte de planification. Lus à la
+ * demande (choix « Sur la carte ») : la page des tournées, gardée sur le
+ * téléphone pour le terrain sans réseau, ne transporte pas la position de tous
+ * les abonnés.
+ */
+export async function clientsPourPlanificationAction(): Promise<
+  { clients: ClientPlanif[]; zones: { id: string; nom: string; contour: GeoPolygon; couleur: string }[] } | { error: string }
+> {
+  const { supabase, entreprise } = await requireEntreprise();
+  const [{ data, error }, za] = await Promise.all([
+    toutesLesLignes<Pick<ClientStatut, 'id' | 'nom' | 'quartier' | 'lat' | 'lng' | 'statut_abonnement'>>((de, a) =>
+      supabase
+        .from('v_clients_statut')
+        .select('id, nom, quartier, lat, lng, statut_abonnement')
+        .eq('entreprise_id', entreprise.id)
+        .eq('statut', 'actif')
+        .order('nom')
+        .order('id')
+        .range(de, a),
+    ),
+    supabase.from('zone_affectations').select('zones(id, nom, contour, couleur)').eq('entreprise_id', entreprise.id),
+  ]);
+  if (error) return { error: 'Clients illisibles pour le moment : réessayez.' };
+  return {
+    clients: data.map((c) => ({ id: c.id, nom: c.nom, quartier: c.quartier, lat: c.lat, lng: c.lng, ton: statutAbonnement(c.statut_abonnement).terrain })),
+    // Repères seulement (contour en pointillé) : une zone illisible ne bloque pas le choix.
+    zones: rows<{ zones: { id: string; nom: string; contour: GeoPolygon; couleur: string } | null }>(za.data)
+      .map((a) => a.zones)
+      .filter((z): z is { id: string; nom: string; contour: GeoPolygon; couleur: string } => !!z && Array.isArray(z.contour?.coordinates?.[0])),
+  };
 }
 
 // =============================================================================
@@ -752,14 +906,18 @@ export async function creerIncidentAction(input: {
   return { ok: 'Incident enregistré avec sa preuve.' };
 }
 
-export async function statutIncidentAction(fd: FormData) {
+export async function statutIncidentAction(_p: ActionState, fd: FormData): Promise<ActionState> {
   const { supabase, entreprise } = await requireEntreprise();
-  await supabase
+  const { data, error } = await supabase
     .from('incidents_precollecte')
     .update({ statut: String(fd.get('statut')) })
     .eq('id', String(fd.get('incident_id')))
-    .eq('entreprise_id', entreprise.id);
+    .eq('entreprise_id', entreprise.id)
+    .select('id');
+  if (error) return { error: erreurLisible(error.message) };
+  if (!rows(data).length) return { error: 'Incident introuvable : rechargez la page.' };
   rafraichir();
+  return {};
 }
 
 // =============================================================================
@@ -924,11 +1082,21 @@ export async function chargerDemoAction(_p: ActionState, _fd: FormData): Promise
 
 export async function supprimerDemoAction(_p: ActionState, _fd: FormData): Promise<ActionState> {
   const { supabase, entreprise } = await requireEntreprise();
-  await supabase.from('clients').delete().eq('entreprise_id', entreprise.id).eq('est_demo', true);
-  await supabase.from('tournees_precollecte').delete().eq('entreprise_id', entreprise.id).eq('notes', 'démo');
-  await supabase.from('employes').delete().eq('entreprise_id', entreprise.id).like('nom', '%(démo)');
-  await supabase.from('incidents_precollecte').delete().eq('entreprise_id', entreprise.id).like('description', '%(démo%');
-  await supabase.from('tricycles').delete().eq('entreprise_id', entreprise.id).like('nom', '%(démo)');
+  // Dans l'ordre des dépendances ; arrêt à la première erreur, sans annoncer un succès.
+  const etapes = [
+    () => supabase.from('clients').delete().eq('entreprise_id', entreprise.id).eq('est_demo', true),
+    () => supabase.from('tournees_precollecte').delete().eq('entreprise_id', entreprise.id).eq('notes', 'démo'),
+    () => supabase.from('employes').delete().eq('entreprise_id', entreprise.id).like('nom', '%(démo)'),
+    () => supabase.from('incidents_precollecte').delete().eq('entreprise_id', entreprise.id).like('description', '%(démo%'),
+    () => supabase.from('tricycles').delete().eq('entreprise_id', entreprise.id).like('nom', '%(démo)'),
+  ];
+  for (const etape of etapes) {
+    const { error } = await etape();
+    if (error) {
+      rafraichir();
+      return { error: `Suppression interrompue : ${erreurLisible(error.message)}` };
+    }
+  }
   rafraichir();
   return { ok: 'Données de démonstration supprimées.' };
 }

@@ -1,13 +1,14 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
+import { redirigerAvecErreur } from '@/lib/erreur-flash';
 import { redirect } from 'next/navigation';
-import { getSupabase, origineDemande, row, rpc, utilisateurCourant } from '@/lib/server';
+import { getSupabase, row, rpc, utilisateurCourant } from '@/lib/server';
 import { clientService } from '@/lib/supabase-service';
-import { estErreurReseau, MESSAGE_RESEAU } from '@/lib/format';
-import { fournisseurActif } from './fournisseur';
-import { actualiserPaiement, demarrerPaiement, PAIEMENT_INDISPONIBLE } from './service';
-import type { Canal, StatutPaiementEnLigne } from './regles';
+import { actualiserPaiement, demarrerPaiement, PAIEMENT_INDISPONIBLE, paiementEnLigneDisponible } from './service';
+import { DOSSIER_A_VALIDER, precollecteurVerifie, type Canal, type StatutPaiementEnLigne } from './regles';
+import type { ActionState } from '@/lib/types';
+import { messageLisible } from '@/lib/format';
 
 export interface ResultatDemande {
   reference?: string;
@@ -46,7 +47,7 @@ export async function demanderPaiementTourneeAction(clientId: string, canal: Can
   const supabase = await getSupabase();
   const user = await utilisateurCourant(supabase);
   if (!user) return { error: 'Session expirée : reconnectez-vous.' };
-  const { data: m } = await supabase.from('entreprise_membres').select('entreprise_id').eq('user_id', user.id).limit(1).maybeSingle();
+  const { data: m } = await supabase.from('entreprise_membres').select('entreprise_id').eq('user_id', user.id).order('created_at').limit(1).maybeSingle();
   const entreprise = row<{ entreprise_id: string }>(m)?.entreprise_id;
   if (!entreprise) return { error: 'Réservé à l’équipe du précollecteur.' };
   const { data } = await supabase
@@ -72,8 +73,9 @@ export async function demanderPaiementTourneeAction(clientId: string, canal: Can
  * jour passe par `rafraichirApresPaiementAction`, une fois la confirmation lue.
  */
 export async function statutPaiementAction(reference: string): Promise<{ statut: StatutPaiementEnLigne; message: string | null }> {
-  const r = await actualiserPaiement(reference);
-  return r ?? { statut: 'echoue', message: 'Paiement introuvable.' };
+  // Action publique : le fournisseur n'est interrogé que toutes les 2 s au plus pour un même paiement.
+  const r = await actualiserPaiement(reference, { limiter: true });
+  return r ? { statut: r.statut, message: r.message } : { statut: 'echoue', message: 'Paiement introuvable.' };
 }
 
 /** Après un paiement réussi : espaces du ménage, du précollecteur et de l'employé à jour (page courante comprise). */
@@ -89,52 +91,83 @@ export async function creerLienPaiementAction(fd: FormData) {
   const factureId = String(fd.get('facture_id'));
   const clientId = String(fd.get('client_id'));
   const { data, error } = await rpc(supabase, 'creer_lien_paiement', { p_facture: factureId });
-  if (error) redirect(`/precollecteur/clients/${clientId}?erreur=${encodeURIComponent(estErreurReseau(error) ? MESSAGE_RESEAU : error.message)}`);
+  if (error) return redirigerAvecErreur(`/precollecteur/clients/${clientId}`, messageLisible(error));
   redirect(`/precollecteur/clients/${clientId}?lien=${data as string}&facture=${factureId}`);
 }
 
 // -----------------------------------------------------------------------------
-// Ouverture du paiement en ligne pour une entreprise (compte connecté Notch Pay)
+// Ouverture du paiement en ligne pour une entreprise : MyKlinTown encaisse sur
+// son compte Notch Pay, puis reverse au précollecteur.
 // -----------------------------------------------------------------------------
+
+const PAGE_PAIEMENT = '/precollecteur/paiement-en-ligne';
 
 async function gerantConnecte() {
   const supabase = await getSupabase();
   const user = await utilisateurCourant(supabase);
-  if (!user) redirect('/login?next=/precollecteur/paiement-en-ligne');
+  if (!user) redirect(`/login?next=${PAGE_PAIEMENT}`);
   const { data } = await supabase
     .from('entreprise_membres')
-    .select('entreprise_id, role_membre, entreprises(id, nom, email, telephone, paiement_compte_id, paiement_statut)')
+    .select('entreprise_id, role_membre, entreprises(id, dossier_statut, statut)')
     .eq('user_id', user.id)
+    // Même entreprise que celle affichée (lib/precollecteur/context.ts).
+    .order('created_at')
     .limit(1)
     .maybeSingle();
-  const m = row<{
-    role_membre: string;
-    entreprises: { id: string; nom: string; email: string | null; telephone: string | null; paiement_compte_id: string | null; paiement_statut: string } | null;
-  }>(data);
+  const m = row<{ role_membre: string; entreprises: { id: string; dossier_statut: string; statut: string } | null }>(data);
   if (!m?.entreprises || m.role_membre !== 'gerant') redirect('/precollecteur');
   return m.entreprises;
 }
 
-/** Ouvre le compte connecté chez Notch Pay puis envoie le gérant faire sa vérification d'identité. */
-export async function activerPaiementEnLigneAction() {
+/** Statut modifiable par le serveur seulement (déclencheur de la migration 0008) : passe par le client service. */
+async function changerStatutPaiement(statut: 'actif' | 'inactif') {
   const ent = await gerantConnecte();
+  // Fermer reste toujours possible ; ouvrir exige un dossier validé par MyKlinTown
+  // et une entreprise non suspendue (revue du 10/11/2026 : un clic suffisait).
+  if (statut === 'actif' && !precollecteurVerifie(ent)) return redirigerAvecErreur(PAGE_PAIEMENT, DOSSIER_A_VALIDER);
   const admin = clientService();
-  const fournisseur = fournisseurActif();
-  const page = '/precollecteur/paiement-en-ligne';
-  if (!admin || !fournisseur) redirect(`${page}?erreur=${encodeURIComponent(PAIEMENT_INDISPONIBLE)}`);
-  let url: string;
-  try {
-    let compte = ent.paiement_compte_id;
-    if (!compte) {
-      compte = await fournisseur.creerCompte({ nom: ent.nom, email: ent.email, telephone: ent.telephone, entrepriseId: ent.id });
-      await admin
-        .from('entreprises')
-        .update({ paiement_compte_id: compte, paiement_statut: 'en_verification', paiement_maj_at: new Date().toISOString() })
-        .eq('id', ent.id);
-    }
-    url = await fournisseur.lienVerification(compte, `${await origineDemande()}${page}?retour=1`);
-  } catch (e) {
-    redirect(`${page}?erreur=${encodeURIComponent(e instanceof Error ? e.message : 'Notch Pay indisponible.')}`);
-  }
-  redirect(url);
+  // Fermer ne dépend pas du fournisseur : un gérant doit pouvoir fermer pendant une panne ou après le retrait des clés.
+  if (!admin || (statut === 'actif' && !paiementEnLigneDisponible())) return redirigerAvecErreur(PAGE_PAIEMENT, PAIEMENT_INDISPONIBLE);
+  const { error } = await admin
+    .from('entreprises')
+    .update({ paiement_statut: statut, paiement_maj_at: new Date().toISOString() })
+    .eq('id', ent.id);
+  if (error) return redirigerAvecErreur(PAGE_PAIEMENT, 'Le changement n’a pas pu être enregistré. Réessayez.');
+  revalidatePath('/precollecteur', 'layout');
+  redirect(PAGE_PAIEMENT);
+}
+
+/** Le gérant ouvre le paiement Mobile Money à ses clients. */
+export async function activerPaiementEnLigneAction() {
+  await changerStatutPaiement('actif');
+}
+
+/** Le gérant le referme (les paiements déjà lancés suivent leur cours). */
+export async function desactiverPaiementEnLigneAction() {
+  await changerStatutPaiement('inactif');
+}
+
+// -----------------------------------------------------------------------------
+// Numéro de reversement du précollecteur (migration 20261129000030)
+// -----------------------------------------------------------------------------
+
+/**
+ * Le gérant déclare (ou change) le numéro Mobile Money où il reçoit ses
+ * reversements. La base le remet « à vérifier » : l'équipe MyKlinTown appelle
+ * le gérant avant le premier virement vers ce numéro.
+ */
+export async function declarerCompteReversementAction(_p: ActionState, fd: FormData): Promise<ActionState> {
+  const supabase = await getSupabase();
+  const { data, error } = await rpc(supabase, 'declarer_compte_reversement', {
+    p_canal: String(fd.get('canal') ?? ''),
+    p_telephone: String(fd.get('telephone') ?? ''),
+    p_titulaire: String(fd.get('titulaire') ?? ''),
+  });
+  if (error) return { error: messageLisible(error) };
+  revalidatePath(PAGE_PAIEMENT);
+  return {
+    ok: data === 'valide'
+      ? 'Numéro inchangé : il reste vérifié.'
+      : 'Numéro enregistré. L’équipe MyKlinTown vous appelle pour le vérifier avant votre premier reversement.',
+  };
 }

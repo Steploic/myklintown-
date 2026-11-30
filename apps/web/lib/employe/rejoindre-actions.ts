@@ -2,9 +2,9 @@
 
 import { redirect } from 'next/navigation';
 import { getSupabase, rpc } from '@/lib/server';
-import { estErreurReseau, MESSAGE_RESEAU } from '@/lib/format';
 import { normaliserNom } from '@/lib/metier';
 import type { ActionState } from '@/lib/types';
+import { estErreurReseau, MESSAGE_RESEAU, messageLisible } from '@/lib/format';
 
 const txt = (fd: FormData, k: string) => String(fd.get(k) ?? '').trim();
 
@@ -38,7 +38,7 @@ export async function rejoindreEquipeAction(_p: ActionState, fd: FormData): Prom
       if (/already registered|already exists/i.test(error.message)) {
         return { error: 'Un compte existe déjà avec cette adresse : connectez-vous, puis revenez sur cette page.' };
       }
-      return { error: error.message };
+      return { error: messageLisible(error) };
     }
     if (!data.session) {
       return { ok: 'Compte créé. Confirmez votre adresse e-mail, connectez-vous, puis revenez sur cette page avec votre code.' };
@@ -46,7 +46,7 @@ export async function rejoindreEquipeAction(_p: ActionState, fd: FormData): Prom
   }
 
   const { error } = await rpc(supabase, 'rejoindre_entreprise', { p_code: code });
-  if (error) return { error: estErreurReseau(error) ? MESSAGE_RESEAU : error.message };
+  if (error) return { error: messageLisible(error) };
   // Le middleware lit le rôle en base : l'espace employé s'ouvre tout de suite.
   redirect('/employe');
 }

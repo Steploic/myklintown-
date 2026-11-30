@@ -5,6 +5,7 @@ import { getSupabase, rpc } from '@/lib/server';
 import { contourDepuisPoints } from '@/lib/metier';
 import { formaterCode } from '@/lib/agrement';
 import type { ActionState } from '@/lib/types';
+import { messageLisible } from '@/lib/format';
 
 function rafraichir() {
   revalidatePath('/dashboard', 'layout');
@@ -57,7 +58,7 @@ export async function enregistrerZoneAction(input: {
     : await supabase.from('zones').insert(ligne).select('id').single();
   if (error) {
     // Hors de ses communes, la base refuse (ou, en modification, ne trouve pas la ligne).
-    return { error: refusRls(error.message) || error.code === 'PGRST116' ? HORS_COMMUNE_ZONE : error.message };
+    return { error: refusRls(error.message) || error.code === 'PGRST116' ? HORS_COMMUNE_ZONE : messageLisible(error) };
   }
   rafraichir();
   return { ok: input.id ? 'Zone mise à jour.' : 'Zone créée.', id: (data as { id: string }).id };
@@ -66,7 +67,7 @@ export async function enregistrerZoneAction(input: {
 export async function supprimerZoneAction(id: string): Promise<ActionState> {
   const supabase = await getSupabase();
   const { data, error } = await supabase.from('zones').delete().eq('id', id).select('id');
-  if (error) return { error: error.message };
+  if (error) return { error: messageLisible(error) };
   if (!data?.length) return { error: HORS_COMMUNE_ZONE };
   rafraichir();
   return { ok: 'Zone supprimée.' };
@@ -79,7 +80,7 @@ export async function affecterZoneAction(zoneId: string, entrepriseId: string): 
     return {
       error: refusRls(error.message)
         ? 'Affectation refusée : la zone et le précollecteur doivent relever de votre commune. Un précollecteur agréé ailleurs est rattaché par l’équipe MyKlinTown.'
-        : error.message,
+        : messageLisible(error),
     };
   }
   rafraichir();
@@ -89,19 +90,24 @@ export async function affecterZoneAction(zoneId: string, entrepriseId: string): 
 export async function retirerAffectationAction(zoneId: string, entrepriseId: string): Promise<ActionState> {
   const supabase = await getSupabase();
   const { data, error } = await supabase.from('zone_affectations').delete().eq('zone_id', zoneId).eq('entreprise_id', entrepriseId).select('zone_id');
-  if (error) return { error: error.message };
+  if (error) return { error: messageLisible(error) };
   if (!data?.length) return { error: HORS_COMMUNE_ZONE };
   rafraichir();
   return { ok: 'Affectation retirée.' };
 }
 
-export async function statutIncidentMairieAction(fd: FormData) {
+export async function statutIncidentMairieAction(_p: ActionState, fd: FormData): Promise<ActionState> {
   const supabase = await getSupabase();
-  await supabase
+  const { data, error } = await supabase
     .from('incidents_precollecte')
     .update({ statut: String(fd.get('statut')) })
-    .eq('id', String(fd.get('incident_id')));
+    .eq('id', String(fd.get('incident_id')))
+    .select('id');
+  if (error) return { error: messageLisible(error) };
+  // Hors de ses communes, la base ne trouve pas la ligne : on le dit.
+  if (!data?.length) return { error: 'Incident hors de votre commune, ou déjà traité : rechargez la page.' };
   rafraichir();
+  return {};
 }
 
 // -----------------------------------------------------------------------------
@@ -117,7 +123,7 @@ export async function creerCodeAgrementAction(_p: ActionState, fd: FormData): Pr
     p_telephone: String(fd.get('telephone') ?? '').trim() || null,
     p_commune: String(fd.get('commune_id') ?? '') || null,
   });
-  if (error) return { error: error.message };
+  if (error) return { error: messageLisible(error) };
   rafraichir();
   return { ok: `Code délivré à ${destinataire} : ${formaterCode(String(data))}. Envoyez-le-lui depuis la liste ci-dessous.` };
 }

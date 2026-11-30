@@ -4,6 +4,7 @@ import { revalidatePath } from 'next/cache';
 import { getSupabase, row, rows, utilisateurCourant, type Supa } from '@/lib/server';
 import { estTypeDocument } from '@/lib/documents';
 import type { ActionState } from '@/lib/types';
+import { messageLisible } from '@/lib/format';
 
 /**
  * Charte du ménage et contrat d'abonnement : rédaction et publication par un
@@ -48,7 +49,7 @@ export async function creerVersionAction(_p: ActionState, fd: FormData): Promise
   const { data: d } = await a.supabase.from('documents_legaux').select('version').eq('type', type).order('version', { ascending: false }).limit(1);
   const version = (rows<{ version: number }>(d)[0]?.version ?? 0) + 1;
   const { error } = await a.supabase.from('documents_legaux').insert({ type, version, ...t });
-  if (error) return { error: /duplicate key/i.test(error.message) ? 'Une autre version vient d’être créée : rechargez la page.' : error.message };
+  if (error) return { error: /duplicate key/i.test(error.message) ? 'Une autre version vient d’être créée : rechargez la page.' : messageLisible(error) };
   rafraichir();
   return { ok: `Version ${version} créée en brouillon : relisez-la, puis publiez-la.` };
 }
@@ -65,7 +66,7 @@ export async function majBrouillonAction(_p: ActionState, fd: FormData): Promise
     .eq('id', txt(fd, 'id'))
     .is('publie_at', null)
     .select('version');
-  if (error) return { error: error.message };
+  if (error) return { error: messageLisible(error) };
   if (!rows(data).length) return { error: 'Cette version est déjà publiée : elle ne se modifie plus.' };
   rafraichir();
   return { ok: 'Brouillon enregistré.' };
@@ -82,7 +83,7 @@ export async function publierVersionAction(_p: ActionState, fd: FormData): Promi
     .eq('id', txt(fd, 'id'))
     .is('publie_at', null)
     .select('version');
-  if (error) return { error: error.message };
+  if (error) return { error: messageLisible(error) };
   const v = rows<{ version: number }>(data)[0];
   if (!v) return { error: 'Cette version est déjà publiée.' };
   rafraichir();
@@ -94,7 +95,7 @@ export async function supprimerBrouillonAction(_p: ActionState, fd: FormData): P
   const a = await exigerAdmin();
   if ('error' in a) return a;
   const { data, error } = await a.supabase.from('documents_legaux').delete().eq('id', txt(fd, 'id')).is('publie_at', null).select('version');
-  if (error) return { error: error.message };
+  if (error) return { error: messageLisible(error) };
   if (!rows(data).length) return { error: 'Cette version est publiée : elle ne se supprime pas.' };
   rafraichir();
   return { ok: 'Brouillon supprimé.' };

@@ -52,24 +52,42 @@ export function heureFr(d: string | Date | null | undefined): string {
   return date.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', timeZone: FUSEAU });
 }
 
-/** AAAA-MM-JJ en heure locale (le serveur Vercel est en UTC, Yaoundé en UTC+1 : l'écart ne change pas la date en journée). */
+const JOUR_A_DOUALA = new Intl.DateTimeFormat('fr-FR', { timeZone: FUSEAU, year: 'numeric', month: '2-digit', day: '2-digit' });
+
+/**
+ * Le jour À DOUALA (AAAA-MM-JJ) d'un instant, maintenant par défaut, quel que
+ * soit le fuseau de la machine. Les serveurs de Vercel sont en UTC : entre
+ * minuit et 1 h à Douala, leur date était encore celle de la veille (période et
+ * échéance d'une facture, tournée du jour décalées d'un jour). La base compte
+ * de même (`jour_douala()`).
+ */
 export function isoJour(d: Date = new Date()): string {
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const j = String(d.getDate()).padStart(2, '0');
-  return `${y}-${m}-${j}`;
+  const p = Object.fromEntries(JOUR_A_DOUALA.formatToParts(d).map((x) => [x.type, x.value]));
+  return `${p.year}-${p.month}-${p.day}`;
 }
 
+/** Jour à Douala d'un horodatage enregistré (« 2026-09-30T23:30:00Z » → « 2026-10-01 »). */
+export function jourDouala(horodatage: string): string {
+  return isoJour(new Date(horodatage));
+}
+
+// Dates du calendrier (AAAA-MM-JJ) : calculées en UTC, sans heure ni fuseau.
+const versDate = (iso: string) => {
+  const [a, m, j] = iso.split('-').map(Number);
+  return new Date(Date.UTC(a!, m! - 1, j!));
+};
+const versIso = (d: Date) => d.toISOString().slice(0, 10);
+
 export function ajouterJours(iso: string, n: number): string {
-  const d = new Date(iso + 'T12:00:00');
-  d.setDate(d.getDate() + n);
-  return isoJour(d);
+  const d = versDate(iso);
+  d.setUTCDate(d.getUTCDate() + n);
+  return versIso(d);
 }
 
 export function ajouterMois(iso: string, n: number): string {
-  const d = new Date(iso + 'T12:00:00');
-  d.setMonth(d.getMonth() + n);
-  return isoJour(d);
+  const d = versDate(iso);
+  d.setUTCMonth(d.getUTCMonth() + n);
+  return versIso(d);
 }
 
 export function joursEntre(a: string, b: string): number {
@@ -262,4 +280,32 @@ export function estPanneReseau(e: unknown): boolean {
 /** Fragment de nom de fichier lisible : « Famille Ateba » → « Famille_Ateba ». */
 export function nomFichier(texte: string): string {
   return texte.trim().replace(/[\/:*?"<>|]+/g, '').replace(/\s+/g, '_');
+}
+
+// --- Messages d'erreur montrés à l'utilisateur ----------------------------------
+
+const ERREUR_GENERIQUE = 'L’opération n’a pas pu aboutir. Réessayez ; si cela continue, prévenez l’équipe MyKlinTown.';
+
+/**
+ * Le message d'une erreur de la base, présentable à l'utilisateur (revue du
+ * 10/11/2026, W7). Les fonctions SQL de MyKlinTown lèvent exprès des messages
+ * en français, qui commencent par une majuscule : ils passent tels quels. Les
+ * messages techniques de Postgres (en anglais, une minuscule en tête) et de
+ * PostgREST ne sortent plus : ils décrivaient le schéma (tables, contraintes,
+ * politiques) à qui les lisait.
+ */
+export function messageLisible(e: { message?: string; code?: string; status?: number } | string | null | undefined): string {
+  const err = typeof e === 'string' ? { message: e } : (e ?? {});
+  const m = (err.message ?? '').trim();
+  if (!m) return 'Une erreur est survenue.';
+  if (estErreurReseau(err)) return MESSAGE_RESEAU;
+  if (/row-level security|permission denied|insufficient privilege/i.test(m)) return 'Action refusée : vos droits ne le permettent pas.';
+  if (/duplicate key/i.test(m)) return 'Cet élément existe déjà.';
+  if (/violates foreign key constraint/i.test(m)) return 'Cet élément est encore utilisé ailleurs.';
+  if (/violates check constraint|invalid input (syntax|value)|out of range/i.test(m)) return 'Valeur refusée : vérifiez la saisie.';
+  if (/null value in column/i.test(m)) return 'Un champ obligatoire est vide.';
+  if (/value too long/i.test(m)) return 'Texte trop long.';
+  if (/^PGRST/.test(err.code ?? '') || /JWT|PGRST|schema cache|Could not find the function|JSON object requested/i.test(m)) return ERREUR_GENERIQUE;
+  if (/^[a-z]/.test(m)) return ERREUR_GENERIQUE;
+  return m;
 }

@@ -32,12 +32,18 @@ const nextConfig = {
   transpilePackages: ['@myklintown/ui', '@myklintown/db', '@myklintown/types'],
   experimental: {
     optimizePackageImports: ['lucide-react'],
+    // Import de clients : jusqu'à 1 000 lignes envoyées en une fois (1 Mo par défaut).
+    serverActions: { bodySizeLimit: '2mb' },
   },
   // Pas d'images distantes : l'application n'utilise pas next/image. L'ancienne
   // liste autorisait « **.supabase.co » — n'importe quel projet Supabase, donc
   // des images choisies par un tiers passées dans notre optimiseur.
   async headers() {
-    return [{ source: '/:path*', headers: ENTETES_SECURITE }];
+    return [
+      { source: '/:path*', headers: ENTETES_SECURITE },
+      // Service worker « terrain » : jamais servi depuis un cache, ses mises à jour arrivent tout de suite.
+      { source: '/sw.js', headers: [{ key: 'Cache-Control', value: 'no-cache' }] },
+    ];
   },
   // Portails de démonstration retirés (Collecteur, Partenaire B2B) : un ancien
   // lien ou favori mène à l'accueil plutôt qu'à une page introuvable.
@@ -48,6 +54,8 @@ const nextConfig = {
       { source: '/enterprise/:path*', destination: '/', permanent: false },
       // Plus de grille commune (retours du 08/11/2026) : le tarif se fixe par devis.
       { source: '/precollecteur/grille', destination: '/precollecteur/demandes', permanent: false },
+      // « Mes zones » est un onglet de « Carte & zones » depuis le 30/11/2026.
+      { source: '/precollecteur/zones', destination: '/precollecteur/carte?vue=zones', permanent: false },
     ];
   },
 };

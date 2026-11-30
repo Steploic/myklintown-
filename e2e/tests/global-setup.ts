@@ -4,7 +4,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { avecCommunesMairie, compte, identifiants, iso, mairie, plans, precollecteur } from '../../apps/web/tests/support/fixtures';
+import { avecCommunesMairie, compte, identifiants, iso, mairie, passagesFaitsDeTest, plans, precollecteur } from '../../apps/web/tests/support/fixtures';
 import { genererVideoQr } from '../../apps/web/tests/support/y4m';
 
 export const CODE_SCAN = 'MKT-E2E0SCAN';
@@ -54,7 +54,8 @@ export default async function globalSetup() {
   const passage = (tid: string, cid: string, jour: number) => ({
     entreprise_id: e, tournee_id: tid, client_id: cid, date_prevue: iso(jour), statut: 'realisee', realisee_at: new Date().toISOString(),
   });
-  await exiger('passages', () => A.sb.from('collectes').insert([passage(t.id, lien.id, -1), passage(t2.id, lien.id, -4), passage(t.id, scan.id, -1)]).select('id'));
+  // Passages d'hier et d'il y a 4 jours : préparés par la clé de la base de test, le gérant ne les écrit plus en direct (migration 0031).
+  await passagesFaitsDeTest([passage(t.id, lien.id, -1), passage(t2.id, lien.id, -4), passage(t.id, scan.id, -1)]);
   await facture('facture de la fiche à rattacher', { client_id: lien.id, periode_debut: iso(0), periode_fin: iso(29), echeance: iso(7) });
 
   // Comptes utilisés par les tests (créés au besoin).
@@ -84,6 +85,8 @@ export default async function globalSetup() {
   // Migration 20261110000018 (demande de devis, tarif par abonné) jouée ?
   const migration0018 = !(await A.sb.from('demandes_devis').select('id').limit(1)).error;
   if (migration0018) await S.sb.rpc('annuler_demande_devis');
+  // Migration 20261111000019 (routage des demandes de devis, demandes à orienter) jouée ?
+  const migration0019 = !(await A.sb.rpc('demandes_devis_a_orienter')).error;
   if (migration0011) await A.sb.from('couts_exploitation').delete().eq('entreprise_id', A.entrepriseId);
   if (migration0006) {
     // Rien ne reste « en attente » d'un essai précédent.
@@ -94,7 +97,7 @@ export default async function globalSetup() {
   genererVideoQr(CODE_SCAN, path.resolve(__dirname, '..', '.media', 'qr.y4m'));
   fs.writeFileSync(
     FICHIER_ETAT,
-    JSON.stringify({ precoA: A.entrepriseId, precoB: B.entrepriseId, clientScan: scan.id, clientLien: lien.id, mairiePromue: M.promue, mairieEmail: M.email, migration0006, migration0007, migration0008, migration0011, migration0012, migration0016, migration0018, adminPromu, adminEmail: ADM.email }, null, 2),
+    JSON.stringify({ precoA: A.entrepriseId, precoB: B.entrepriseId, clientScan: scan.id, clientLien: lien.id, mairiePromue: M.promue, mairieEmail: M.email, migration0006, migration0007, migration0008, migration0011, migration0012, migration0016, migration0018, migration0019, adminPromu, adminEmail: ADM.email }, null, 2),
   );
   if (!migration0006) {
     console.warn('\n⚠️  Tests « liste d’attente » et « accès Mairie » ignorés : exécuter supabase/migrations/20261004000006_retours_tests_equipe.sql\n');

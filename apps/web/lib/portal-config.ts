@@ -14,6 +14,7 @@ import {
   Wallet,
   Bike,
   FileText,
+  GraduationCap,
   CalendarCheck,
   Shapes,
   Inbox,
@@ -41,7 +42,8 @@ export const PRECOLLECTEUR_NAV: PortalNavItem[] = [
   { href: '/precollecteur/clients', label: 'Clients', icon: Users },
   { href: '/precollecteur/facturation', label: 'Factures & relances', icon: Receipt, court: 'Factures' },
   { href: '/precollecteur/tournees', label: 'Tournées', icon: Route },
-  { href: '/precollecteur/carte', label: 'Carte', icon: MapIcon },
+  // Carte des clients et zones tracées : un seul menu (retour du 29/11/2026) ; /precollecteur/zones y mène.
+  { href: '/precollecteur/carte', label: 'Carte & zones', icon: MapIcon, court: 'Carte' },
   { href: '/precollecteur/demandes', label: 'Demandes de devis', icon: Inbox, court: 'Devis' },
   { href: '/precollecteur/flotte', label: 'Flotte & équipe', icon: Bike },
   { href: '/precollecteur/incidents', label: 'Incidents', icon: Camera },
@@ -70,6 +72,8 @@ export const DASHBOARD_NAV: PortalNavItem[] = [
   { href: '/dashboard/indicateurs', label: 'Indicateurs du pilote', icon: BarChart3, court: 'Indicateurs' },
   { href: '/dashboard/zones', label: 'Zones de collecte', icon: Shapes, court: 'Zones' },
   { href: '/dashboard/precollecteurs', label: 'Précollecteurs', icon: Truck },
+  { href: '/dashboard/paiements', label: 'Paiements', icon: Wallet, roles: ['admin'] },
+  { href: '/dashboard/accompagnements', label: 'Accompagnements', icon: GraduationCap, court: 'Accompagner', roles: ['admin'] },
   { href: '/dashboard/incidents', label: 'Incidents', icon: AlertTriangle },
   { href: '/dashboard/acces', label: 'Demandes d’accès', icon: KeyRound, roles: ['admin'] },
   { href: '/dashboard/documents', label: 'Textes à accepter', icon: ScrollText, court: 'Textes', roles: ['admin'] },
@@ -99,6 +103,14 @@ export const PORTALS = {
     nav: DASHBOARD_NAV,
   },
 } as const;
+
+/**
+ * Libellé de l'espace. Le tableau de bord sert à l'équipe MyKlinTown
+ * (« Administration ») et, si on rouvre leurs accès, aux Mairies.
+ */
+export function libelleEspace(portalKey: PortalKey, role: string | null | undefined): string {
+  return portalKey === 'mairie' && role === 'admin' ? 'Administration' : PORTALS[portalKey].role;
+}
 
 /** Entrées de navigation visibles pour ce rôle. */
 export function navPourRole(nav: PortalNavItem[], role: string | null | undefined): PortalNavItem[] {

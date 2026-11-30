@@ -4,12 +4,22 @@ import { useEffect, useId, useRef, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { AlertCircle, CheckCircle2, Loader2, Smartphone } from 'lucide-react';
 import { cn } from '@myklintown/ui';
-import { CANAUX, operateurProbable, type Canal } from '@/lib/paiement/regles';
+import { CANAUX, DELAI_EXPIRATION_MS, operateurProbable, type Canal } from '@/lib/paiement/regles';
 import { rafraichirApresPaiementAction, statutPaiementAction, type ResultatDemande } from '@/lib/paiement/actions';
 import { estPanneReseau, fcfa, MESSAGE_HORS_LIGNE } from '@/lib/format';
 
+/**
+ * Suivi du paiement. Au test réel du 29/11/2026, Orange Money a confirmé en 5
+ * puis 6 minutes : l'attente va donc jusqu'à l'expiration de la demande côté
+ * serveur (10 min, `DELAI_EXPIRATION_MS`), et non plus 4 min, qui affichait un
+ * échec et invitait à payer de nouveau un paiement en train d'aboutir. Après
+ * les 2 premières minutes, on interroge moins souvent (chaque tour peut
+ * interroger Notch Pay).
+ */
 const INTERVALLE_MS = 3_000;
-const ATTENTE_MAX_MS = 4 * 60_000;
+const INTERVALLE_LENT_MS = 10_000;
+const ATTENTE_RAPIDE_MS = 2 * 60_000;
+const ATTENTE_MAX_MS = DELAI_EXPIRATION_MS + 60_000;
 /**
  * Durée d'affichage de « Paiement reçu » avant la mise à jour de la page. La page
  * mise à jour ne rend plus ce composant (facture « Payée », « Facture réglée ») :
@@ -83,7 +93,13 @@ export function PaiementMobile({
   useEffect(() => {
     if (etape !== 'attente' || !reference) return;
     let fini = false;
-    const t = setInterval(async () => {
+    let minuteur: ReturnType<typeof setTimeout> | undefined;
+    const suivant = () => {
+      if (fini) return;
+      const lent = Date.now() - debut.current > ATTENTE_RAPIDE_MS;
+      minuteur = setTimeout(tour, lent ? INTERVALLE_LENT_MS : INTERVALLE_MS);
+    };
+    const tour = async () => {
       if (fini) return;
       let s: Awaited<ReturnType<typeof statutPaiementAction>> | null = null;
       try {
@@ -91,11 +107,16 @@ export function PaiementMobile({
       } catch (e) {
         // Coupure pendant l'attente : le paiement suit son cours chez l'opérateur,
         // on redemande au prochain tour (le délai maximal s'applique toujours).
-        if (!estPanneReseau(e)) throw e;
+        if (!estPanneReseau(e)) {
+          suivant(); // le suivi continue, comme avec l'ancien setInterval
+          throw e;
+        }
       }
       if (fini) return;
       if (s?.statut === 'reussi') {
         fini = true;
+        // Facture annulée ou réglée entre-temps : la somme en trop est « à rembourser » (message de la base).
+        setMessage(s.message ?? '');
         setEtape('reussi');
       } else if (s && (s.statut === 'echoue' || s.statut === 'annule' || s.statut === 'expire')) {
         fini = true;
@@ -106,10 +127,12 @@ export function PaiementMobile({
         setMessage('Toujours aucune validation. Si le montant a été débité, il sera pris en compte dès confirmation de l’opérateur.');
         setEtape('echec');
       }
-    }, INTERVALLE_MS);
+      suivant();
+    };
+    suivant();
     return () => {
       fini = true;
-      clearInterval(t);
+      clearTimeout(minuteur);
     };
   }, [etape, reference]);
 
@@ -124,9 +147,12 @@ export function PaiementMobile({
 
   if (etape === 'reussi') {
     return (
-      <p role="status" className="flex items-center gap-2 rounded-lg border border-terrain-ok/25 bg-terrain-ok/5 px-4 py-3 font-semibold text-terrain-ok">
-        <CheckCircle2 size={20} /> Paiement de {fcfa(montant)} reçu. Merci !
-      </p>
+      <div role="status" className="rounded-lg border border-terrain-ok/25 bg-terrain-ok/5 px-4 py-3">
+        <p className="flex items-center gap-2 font-semibold text-terrain-ok">
+          <CheckCircle2 size={20} /> Paiement de {fcfa(montant)} reçu. Merci !
+        </p>
+        {message && <p className="mt-1 text-body-sm text-brand-ink">{message}</p>}
+      </div>
     );
   }
 
@@ -139,6 +165,11 @@ export function PaiementMobile({
         <p className="mt-1 text-body-sm text-muted-foreground">
           {pourAutrui ? 'L’abonné reçoit' : 'Vous recevez'} un message {canal ? CANAUX[canal].court : ''} sur le {telephone} :{' '}
           {pourAutrui ? 'il saisit' : 'saisissez'} {pourAutrui ? 'son' : 'votre'} code secret pour valider {fcfa(montant)}.
+          {' '}Le message peut annoncer un peu plus : les frais du paiement s’y ajoutent
+          {canal === 'cm.orange' ? ', et il peut citer Maplerad, la société qui encaisse pour Notch Pay' : ''}.
+        </p>
+        <p className="mt-2 text-body-sm text-muted-foreground">
+          La confirmation de l’opérateur prend souvent 5 à 6 minutes : gardez cette page ouverte et ne relancez pas le paiement.
         </p>
       </div>
     );
@@ -184,6 +215,7 @@ export function PaiementMobile({
       <button type="button" onClick={lancer} disabled={enCours} className="btn-primary w-full">
         {enCours ? <Loader2 size={16} className="animate-spin" /> : <Smartphone size={16} />} {libelle} {fcfa(montant)}
       </button>
+      <p className="text-small text-muted-foreground">Des frais de paiement peuvent s’ajouter à ce montant sur le message de l’opérateur.</p>
       {etape === 'echec' && (
         <p className="text-small text-muted-foreground">Vous pouvez corriger le numéro et réessayer.</p>
       )}

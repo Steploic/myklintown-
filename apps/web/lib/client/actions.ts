@@ -1,6 +1,7 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
+import { redirigerAvecErreur } from '@/lib/erreur-flash';
 import { redirect } from 'next/navigation';
 import { getSupabase, row, rpc } from '@/lib/server';
 import { cheminInterne, normaliserNom } from '@/lib/metier';
@@ -11,11 +12,12 @@ import type { ActionState } from '@/lib/types';
 
 const MESSAGE_DOCUMENTS = 'Cochez la case pour accepter la charte de l’abonné et le contrat d’abonnement.';
 import type { IncidentInput } from '@/components/capture/incident-form';
+import { messageLisible } from '@/lib/format';
 
 export async function confirmerPassageAction(collecteId: string): Promise<ActionState> {
   const supabase = await getSupabase();
   const { error } = await rpc(supabase, 'confirmer_passage', { p_collecte: collecteId, p_confirme: true });
-  if (error) return { error: error.message };
+  if (error) return { error: messageLisible(error) };
   // Pas de revalidatePath ici : la liste rafraîchie retirait le passage en même
   // temps que s'affichait « Confirmé », et le ménage ne voyait aucun retour
   // (constaté en production). Le passage reste affiché « Confirmé » jusqu'à la
@@ -62,7 +64,7 @@ export async function signalerIncidentClientAction(input: IncidentInput): Promis
     lat: input.lat,
     lng: input.lng,
   });
-  if (error) return { error: error.message };
+  if (error) return { error: messageLisible(error) };
 
   if (input.collecteId) {
     await rpc(supabase, 'confirmer_passage', { p_collecte: input.collecteId, p_confirme: false });
@@ -126,6 +128,7 @@ export async function deposerDemandeDevisAction(input: DemandeDevisInput): Promi
   if (!estCategorie(input.categorie)) return { error: 'Choisissez le type de lieu à collecter.' };
   if (!input.nom.trim()) return { error: 'Indiquez votre nom ou celui de la structure.' };
   if (!input.telephone.trim()) return { error: 'Indiquez un numéro de téléphone : le précollecteur vous appellera.' };
+  if (!input.communeId) return { error: 'Choisissez votre arrondissement (commune) : la demande part aux précollecteurs qui y travaillent.' };
   if (!input.quartier.trim()) return { error: 'Indiquez votre quartier.' };
   if (!input.repere.trim()) return { error: 'Indiquez un repère précis : carrefour, bâtiment, couleur du portail…' };
   if (!input.documentsAcceptes) return { error: MESSAGE_DOCUMENTS };
@@ -155,7 +158,7 @@ export async function deposerDemandeDevisAction(input: DemandeDevisInput): Promi
       entreprise_cible: input.entrepriseCible || null,
     },
   });
-  if (error) return { error: error.message };
+  if (error) return { error: messageLisible(error) };
   revalidatePath('/citoyen', 'layout');
   redirect('/citoyen?demande=1');
 }
@@ -164,18 +167,21 @@ export async function accepterDevisAction(fd: FormData) {
   const supabase = await getSupabase();
   const { error } = await rpc(supabase, 'accepter_devis', { p_devis: String(fd.get('devis_id')) });
   revalidatePath('/citoyen', 'layout');
-  redirect(error ? `/citoyen?erreur=${encodeURIComponent(error.message)}` : '/citoyen?devis=accepte');
+  if (error) return redirigerAvecErreur('/citoyen', messageLisible(error));
+  redirect('/citoyen?devis=accepte');
 }
 
 export async function refuserDevisAction(fd: FormData) {
   const supabase = await getSupabase();
   const { error } = await rpc(supabase, 'refuser_devis', { p_devis: String(fd.get('devis_id')) });
   revalidatePath('/citoyen', 'layout');
-  if (error) redirect(`/citoyen?erreur=${encodeURIComponent(error.message)}`);
+  if (error) return redirigerAvecErreur('/citoyen', messageLisible(error));
 }
 
-export async function annulerDemandeDevisAction() {
+export async function annulerDemandeDevisAction(_p: ActionState, _fd: FormData): Promise<ActionState> {
   const supabase = await getSupabase();
-  await rpc(supabase, 'annuler_demande_devis');
+  const { error } = await rpc(supabase, 'annuler_demande_devis');
+  if (error) return { error: messageLisible(error) };
   revalidatePath('/citoyen', 'layout');
+  return {};
 }

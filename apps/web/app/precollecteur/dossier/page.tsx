@@ -1,10 +1,14 @@
 import Link from 'next/link';
-import { AlertTriangle, BadgeCheck, FileCheck2, MapPinned, Store } from 'lucide-react';
+import { AlertTriangle, BadgeCheck, FileCheck2, IdCard, MapPinned, Store } from 'lucide-react';
 import { PrecoShell } from '@/components/precollecteur/shell';
 import { PageHeader, Section } from '@/components/ui/blocks';
 import { ActionForm, SubmitButton } from '@/components/ui/action-form';
 import { CarteVitrine } from '@/components/annuaire/carte-vitrine';
 import { PieceDossier } from '@/components/precollecteur/piece-dossier';
+import { AccompagnementDossier } from '@/components/precollecteur/accompagnement-dossier';
+import { CniPersonne } from '@/components/precollecteur/cni-personne';
+import { facesParPersonne, texteInformationResponsable, type PieceIdentite } from '@/lib/identite';
+import { estOuverte, type Accompagnement } from '@/lib/accompagnement';
 import { requireEntreprise } from '@/lib/precollecteur/context';
 import {
   definirCommunesAction,
@@ -14,7 +18,7 @@ import {
 } from '@/lib/precollecteur/actions';
 import { ETATS_DOSSIER, etatDossier } from '@/lib/dossier';
 import { urlsPieces } from '@/lib/dossier-pieces';
-import { rows, rpc } from '@/lib/server';
+import { parametre, rows, rpc } from '@/lib/server';
 import { dateFr } from '@/lib/format';
 
 export const metadata = { title: 'Dossier et vitrine' };
@@ -25,11 +29,27 @@ export const metadata = { title: 'Dossier et vitrine' };
  */
 export default async function DossierPage() {
   const { supabase, entreprise } = await requireEntreprise();
-  const [{ data: co }, { data: ec }, manque] = await Promise.all([
+  const [{ data: co }, { data: ec }, manque, { data: acc }, { data: cni }, cniExigee] = await Promise.all([
     supabase.from('communes').select('id, nom').order('nom'),
     supabase.from('entreprise_communes').select('commune_id, autorisation_path').eq('entreprise_id', entreprise.id),
     rpc(supabase, 'pieces_manquantes', { p_entreprise: entreprise.id }),
+    // Demandes d'accompagnement (migration 20261127000029) : la plus récente d'abord.
+    supabase
+      .from('accompagnements')
+      .select('id, etape, commune_id, statut, message, message_equipe, created_at, updated_at')
+      .eq('entreprise_id', entreprise.id)
+      .order('created_at', { ascending: false }),
+    // CNI du responsable (migration 20261130000033) : recto et verso.
+    supabase
+      .from('pieces_identite')
+      .select('id, employe_id, face, created_at, effacer_apres')
+      .eq('entreprise_id', entreprise.id)
+      .is('employe_id', null),
+    // Interrupteur de la migration 20261130000035 : 1 = exigée, 0 = demandée sans bloquer.
+    parametre(supabase, 'cni_responsable_obligatoire', 1),
   ]);
+  const cniResponsable = facesParPersonne(rows<PieceIdentite>(cni)).get('responsable');
+  const demandes = rows<Accompagnement>(acc);
   const communes = rows<{ id: string; nom: string }>(co);
   const miennes = rows<{ commune_id: string; autorisation_path: string | null }>(ec);
   const manquantes = Array.isArray(manque.data) ? (manque.data as string[]) : [];
@@ -62,7 +82,7 @@ export default async function DossierPage() {
             {etat === 'valide' && entreprise.dossier_statue_at && <span className="font-normal text-muted-foreground">vérifié le {dateFr(entreprise.dossier_statue_at)}</span>}
           </p>
           <p className="mt-1">{ETATS_DOSSIER[etat].texte}</p>
-          {etat === 'refuse' && entreprise.dossier_motif && (
+          {(etat === 'refuse' || etat === 'incomplet') && entreprise.dossier_motif && (
             <p className="mt-2 font-semibold text-terrain-stop">Motif : {entreprise.dossier_motif}</p>
           )}
         </div>
@@ -104,7 +124,7 @@ export default async function DossierPage() {
           </ActionForm>
         </Section>
 
-        <Section titre="Communes d’activité" sousTitre="Une autorisation territoriale de la commune est exigée pour chacune.">
+        <Section titre="Communes d’activité" sousTitre="Celles où vous exercez. L’autorisation de la commune est exigée pour chacune : MyKlinTown ne présente aux abonnés que des précollecteurs habilités.">
           <div className="space-y-5">
             <ActionForm action={definirCommunesAction} className="space-y-3">
               <div className="grid max-h-48 gap-1.5 overflow-y-auto rounded-md border border-input p-2 sm:grid-cols-2">
@@ -147,6 +167,31 @@ export default async function DossierPage() {
           </div>
         </Section>
 
+        <Section
+          titre="Pièce d’identité du responsable"
+          sousTitre={`Recto et verso de votre carte nationale d’identité : MyKlinTown sait à qui il a affaire, même pour une inscription à distance. ${
+            cniExigee === 1 ? 'Exigée pour la vérification.' : 'Demandée dès maintenant ; elle sera exigée pour la vérification au lancement.'
+          }`}
+        >
+          <div className="space-y-3">
+            <p className="flex items-center gap-2 text-body-sm">
+              <IdCard size={18} className="text-brand-teal" />
+              {cniResponsable?.size === 2 ? (
+                <span className="chip-ok">CNI déposée</span>
+              ) : (
+                <span className="chip-relance">{cniResponsable?.size ? 'Une face manque' : 'CNI à déposer'}</span>
+              )}
+            </p>
+            <CniPersonne
+              entrepriseId={entreprise.id}
+              employeId={null}
+              nom="le responsable"
+              texteInformation={texteInformationResponsable()}
+              faces={{ recto: cniResponsable?.get('recto'), verso: cniResponsable?.get('verso') }}
+            />
+          </div>
+        </Section>
+
         <Section titre="Permis environnemental" sousTitre="Permis en matière de gestion des déchets : photo ou PDF.">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <span className="text-body-sm">
@@ -159,6 +204,15 @@ export default async function DossierPage() {
           </div>
         </Section>
       </div>
+
+      {(etat !== 'valide' || demandes.some((d) => estOuverte(d.statut))) && (
+        <AccompagnementDossier
+          demandes={demandes}
+          niuRenseigne={!!entreprise.niu?.trim()}
+          permisDepose={!!entreprise.permis_env_path}
+          communes={miennes.map((m) => ({ id: m.commune_id, nom: nomCommune(m.commune_id), autorisationDeposee: !!m.autorisation_path }))}
+        />
+      )}
 
       <Section className="mt-6" titre="Vérification par MyKlinTown">
         <div className="space-y-4">

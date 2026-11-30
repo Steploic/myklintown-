@@ -5,6 +5,7 @@ import { redirect } from 'next/navigation';
 import { getSupabase, rpc } from '@/lib/server';
 import { normaliserNom } from '@/lib/metier';
 import type { ActionState } from '@/lib/types';
+import { messageLisible } from '@/lib/format';
 
 /** Nom et téléphone du compte connecté (le rôle, lui, reste verrouillé en base). */
 export async function majProfilAction(_p: ActionState, fd: FormData): Promise<ActionState> {
@@ -50,14 +51,21 @@ export async function rattacherCompteAction(_p: ActionState, fd: FormData): Prom
   if (!/^MKT-[A-Z0-9]{4,}$/.test(code)) return { error: 'Le code figure sur votre étiquette : il commence par « MKT- ».' };
   if (!telephone) return { error: 'Indiquez le téléphone donné à votre précollecteur.' };
   const supabase = await getSupabase();
-  const { error } = await rpc(supabase, 'rattacher_mon_compte', { p_code: code, p_telephone: telephone });
+  const { data, error } = await rpc(supabase, 'rattacher_mon_compte', { p_code: code, p_telephone: telephone });
   if (error) {
     return {
       error: /function|schema cache/i.test(error.message)
         ? 'Cette fonction n’est pas encore activée. Réessayez plus tard.'
-        : error.message,
+        : messageLisible(error),
     };
   }
+  // Depuis 20261113000021, un essai refusé ne lève plus d'erreur (sa trace doit
+  // rester, pour limiter les essais) : la base renvoie NULL.
+  if (!data) return { error: 'Code ou téléphone incorrect. Vérifiez votre étiquette, ou demandez à votre précollecteur.' };
+  // Le ménage avait aussi demandé un devis (liste d'attente) : il a maintenant
+  // son précollecteur, la demande est retirée pour ne plus s'afficher aux
+  // autres. Sans demande en cours, la base répond « Aucune demande » : ignoré.
+  await rpc(supabase, 'annuler_demande_devis');
   revalidatePath('/citoyen', 'layout');
   redirect('/citoyen?rattache=1');
 }
