@@ -17,6 +17,7 @@ import { semaineDuJour } from '@/lib/semaine';
 import { BoutonStatutTournee } from '@/components/precollecteur/bouton-statut-tournee';
 import { row, rows, toutesLesLignes } from '@/lib/server';
 import { dateFr, dateHeureFr, fcfa, STATUT_TOURNEE, statutAbonnement } from '@/lib/format';
+import { libellePerimetre } from '@/lib/tournees-carte';
 
 export const metadata = { title: 'Tournée' };
 
@@ -39,11 +40,13 @@ export default async function TourneeEmploye({
   // La sécurité par ligne ne montre que les tournées de son équipe.
   const { data } = await supabase
     .from('tournees_precollecte')
-    .select('id, date, statut, debut_at, fin_at, zones(nom), tricycles(nom)')
+    // `*` : la tournée seule (aucune donnée d'abonné) ; marche avant comme après la migration 0032.
+    .select('*, zones(nom), tricycles(nom)')
     .eq('id', id)
     .maybeSingle();
   const t = row<{
     id: string; date: string; statut: string; debut_at: string | null; fin_at: string | null;
+    perimetre?: string | null; quartiers?: string[] | null; zone_id: string | null;
     zones: { nom: string } | null; tricycles: { nom: string } | null;
   }>(data);
   if (!t) notFound();
@@ -106,7 +109,7 @@ export default async function TourneeEmploye({
         sousTitre={
           <span className="flex flex-wrap items-center gap-2">
             <span className={s.chip}>{s.label}</span>
-            {[t.zones?.nom ?? 'Tous les clients', t.tricycles?.nom].filter(Boolean).join(' · ')}
+            {[libellePerimetre(t, t.zones?.nom), t.tricycles?.nom].filter(Boolean).join(' · ')}
             {t.debut_at && <span className="text-small">· départ {dateHeureFr(t.debut_at)}</span>}
           </span>
         }

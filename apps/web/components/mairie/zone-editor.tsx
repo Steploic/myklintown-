@@ -50,6 +50,7 @@ export function ZoneEditor({
   entreprises,
   communes,
   espace = 'administration',
+  reperes,
 }: {
   zones: ZoneEdit[];
   voisines?: ZoneVoisine[];
@@ -62,6 +63,8 @@ export function ZoneEditor({
    * être bloqués ; pas d'affectation à d'autres.
    */
   espace?: 'administration' | 'precollecteur';
+  /** Abonnés à montrer en petits repères (le précollecteur trace autour de ses clients). */
+  reperes?: { id: string; nom: string; lat: number; lng: number }[];
 }) {
   const estPreco = espace === 'precollecteur';
   const router = useRouter();
@@ -205,7 +208,7 @@ export function ZoneEditor({
             </span>
           </div>
         )}
-        <ZoneMap zones={carte} voisines={autres} selection={selection} onSelect={setSelection} dessin={!!dessin} points={points} onPoint={ajouterPoint} />
+        <ZoneMap zones={carte} voisines={autres} selection={selection} onSelect={setSelection} dessin={!!dessin} points={points} onPoint={ajouterPoint} reperes={reperes} />
       </div>
 
       <aside className="space-y-4">

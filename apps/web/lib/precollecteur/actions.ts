@@ -10,9 +10,10 @@ import { CATEGORIES_CHARGES, MONTANT_MAX, lireMontant, moisValide } from '@/lib/
 import { enregistrerAcceptation } from '@/lib/acceptations';
 import { estTypeDocument } from '@/lib/documents';
 import { lireQuartiers, type Piece } from '@/lib/dossier';
+import { lireChoix, type ClientPlanif } from '@/lib/tournees-carte';
 import { analyserImport, assainirLigne, clesExistants, MAX_LIGNES_IMPORT, type EtatLigne, type LigneBrute, type ZoneImport } from '@/lib/import-clients';
-import type { ActionState, ClientStatut, Plan } from '@/lib/types';
-import { ajouterJours, ajouterMois, dateFr, fcfa, isoJour, STATUTS_A_FACTURER, messageLisible } from '@/lib/format';
+import type { ActionState, ClientStatut, GeoPolygon, Plan } from '@/lib/types';
+import { ajouterJours, ajouterMois, dateFr, fcfa, isoJour, STATUTS_A_FACTURER, messageLisible, statutAbonnement } from '@/lib/format';
 
 const txt = (fd: FormData, k: string) => {
   const v = String(fd.get(k) ?? '').trim();
@@ -753,69 +754,71 @@ export async function retirerEmployeAction(_p: ActionState, fd: FormData): Promi
 // Tournées et collectes
 // =============================================================================
 
+/**
+ * Planifier une tournée : tous les clients actifs, une zone, ou un choix sur la
+ * carte (secteur tracé, quartiers, repères touchés). La base crée la tournée,
+ * son équipe et ses passages « prévus » en une seule fois (`planifier_tournee`,
+ * migration 20261130000032) : plus de tournée à moitié créée à effacer.
+ */
 export async function planifierTourneeAction(_p: ActionState, fd: FormData): Promise<ActionState> {
   const { supabase, entreprise } = await requireEntreprise();
+  const choix = lireChoix(fd);
+  if ('erreur' in choix) return { error: choix.erreur };
   const date = txt(fd, 'date') ?? isoJour();
-  const zoneId = txt(fd, 'zone_id');
-  const tricycleId = txt(fd, 'tricycle_id');
-  // Équipe (chauffeur, ramasseur…) définie à l'avance ; à défaut, l'équipage du tricycle.
-  let equipe = fd.getAll('equipe').map(String).filter(Boolean);
-  if (equipe.length === 0 && tricycleId) {
-    const { data: eq } = await supabase.from('tricycle_employes').select('employe_id').eq('tricycle_id', tricycleId);
-    equipe = rows<{ employe_id: string }>(eq).map((e) => e.employe_id);
-  }
-  const employeId = equipe[0] ?? null;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return { error: 'Date de la tournée invalide.' };
+  // Équipe (chauffeur, ramasseur…) dans l'ordre de la liste ; personne : l'équipage du tricycle.
+  const equipe = [...new Set(fd.getAll('equipe').map(String).filter(Boolean))];
 
-  const { data: t, error } = await supabase
-    .from('tournees_precollecte')
-    .insert({
-      entreprise_id: entreprise.id,
-      date,
-      zone_id: zoneId,
-      tricycle_id: tricycleId,
-      employe_id: employeId,
-      notes: txt(fd, 'notes'),
-    })
-    .select('id')
-    .single();
-  if (error) return { error: erreurLisible(error.message) };
-  const tourneeId = row<{ id: string }>(t)!.id;
-  // Une tournée sans son équipe ou sans ses passages ne sert à rien : on la
-  // retire et on dit pourquoi (auparavant, les passages manquaient en silence).
-  const abandonner = async (message: string): Promise<ActionState> => {
-    await supabase.from('tournees_precollecte').delete().eq('id', tourneeId).eq('entreprise_id', entreprise.id);
-    rafraichir();
-    return { error: `Tournée non créée : ${erreurLisible(message)}` };
-  };
-  if (equipe.length) {
-    const { error: e2 } = await supabase
-      .from('tournee_equipe')
-      .insert(equipe.map((id) => ({ tournee_id: tourneeId, employe_id: id, entreprise_id: entreprise.id })));
-    if (e2) return abandonner(e2.message);
-  }
-
-  // Les passages prévus = tous les clients actifs de la zone (ou de l'entreprise), au-delà de 1 000.
-  const { data: cl, error: e3 } = await toutesLesLignes((de, a) => {
-    let q = supabase.from('clients').select('id').eq('entreprise_id', entreprise.id).eq('statut', 'actif');
-    if (zoneId) q = q.eq('zone_id', zoneId);
-    return q.order('id').range(de, a);
+  const { data, error } = await rpc(supabase, 'planifier_tournee', {
+    p_entreprise: entreprise.id,
+    p_date: date,
+    p_perimetre: choix.perimetre,
+    p_zone: choix.zoneId,
+    p_clients: choix.perimetre === 'choix' ? choix.clients : null,
+    p_quartiers: choix.quartiers.length ? choix.quartiers : null,
+    p_contour: choix.contour,
+    p_tricycle: txt(fd, 'tricycle_id'),
+    p_equipe: equipe.length ? equipe : null,
+    p_notes: txt(fd, 'notes'),
   });
-  if (e3) return abandonner(e3.message);
-  const clients = rows<{ id: string }>(cl);
-  for (let i = 0; i < clients.length; i += 500) {
-    const { error: e4 } = await supabase.from('collectes').insert(
-      clients.slice(i, i + 500).map((c) => ({
-        entreprise_id: entreprise.id,
-        tournee_id: tourneeId,
-        client_id: c.id,
-        date_prevue: date,
-        employe_id: employeId,
-      })),
-    );
-    if (e4) return abandonner(e4.message);
-  }
+  if (error) return { error: `Tournée non créée : ${erreurLisible(error.message)}` };
+  const tourneeId = typeof data === 'string' ? data : null;
+  if (!tourneeId) return { error: 'Tournée non créée : réessayez.' };
   rafraichir();
   redirect(`/precollecteur/tournees/${tourneeId}`);
+}
+
+/**
+ * Clients actifs de l'entreprise pour la carte de planification. Lus à la
+ * demande (choix « Sur la carte ») : la page des tournées, gardée sur le
+ * téléphone pour le terrain sans réseau, ne transporte pas la position de tous
+ * les abonnés.
+ */
+export async function clientsPourPlanificationAction(): Promise<
+  { clients: ClientPlanif[]; zones: { id: string; nom: string; contour: GeoPolygon; couleur: string }[] } | { error: string }
+> {
+  const { supabase, entreprise } = await requireEntreprise();
+  const [{ data, error }, za] = await Promise.all([
+    toutesLesLignes<Pick<ClientStatut, 'id' | 'nom' | 'quartier' | 'lat' | 'lng' | 'statut_abonnement'>>((de, a) =>
+      supabase
+        .from('v_clients_statut')
+        .select('id, nom, quartier, lat, lng, statut_abonnement')
+        .eq('entreprise_id', entreprise.id)
+        .eq('statut', 'actif')
+        .order('nom')
+        .order('id')
+        .range(de, a),
+    ),
+    supabase.from('zone_affectations').select('zones(id, nom, contour, couleur)').eq('entreprise_id', entreprise.id),
+  ]);
+  if (error) return { error: 'Clients illisibles pour le moment : réessayez.' };
+  return {
+    clients: data.map((c) => ({ id: c.id, nom: c.nom, quartier: c.quartier, lat: c.lat, lng: c.lng, ton: statutAbonnement(c.statut_abonnement).terrain })),
+    // Repères seulement (contour en pointillé) : une zone illisible ne bloque pas le choix.
+    zones: rows<{ zones: { id: string; nom: string; contour: GeoPolygon; couleur: string } | null }>(za.data)
+      .map((a) => a.zones)
+      .filter((z): z is { id: string; nom: string; contour: GeoPolygon; couleur: string } => !!z && Array.isArray(z.contour?.coordinates?.[0])),
+  };
 }
 
 // =============================================================================

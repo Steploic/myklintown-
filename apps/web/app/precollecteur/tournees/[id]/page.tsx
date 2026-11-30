@@ -16,6 +16,7 @@ import { semaineDuJour } from '@/lib/semaine';
 import { BoutonStatutTournee } from '@/components/precollecteur/bouton-statut-tournee';
 import { row, rows, toutesLesLignes } from '@/lib/server';
 import { dateFr, dateHeureFr, heureFr, STATUT_TOURNEE, statutAbonnement } from '@/lib/format';
+import { libellePerimetre } from '@/lib/tournees-carte';
 import type { Tournee } from '@/lib/types';
 
 export const metadata = { title: 'Tournée' };
@@ -95,7 +96,7 @@ export default async function TourneePage({ params }: { params: Promise<{ id: st
         sousTitre={
           <span className="flex flex-wrap items-center gap-2">
             <span className={s.chip}>{s.label}</span>
-            {[t.zones?.nom ?? 'Tous clients', t.tricycles?.nom].filter(Boolean).join(' · ')}
+            {[libellePerimetre(t, t.zones?.nom), t.tricycles?.nom].filter(Boolean).join(' · ')}
             {t.debut_at && <span className="text-small">· départ {dateHeureFr(t.debut_at)}</span>}
             {t.fin_at && <span className="text-small">· retour {dateHeureFr(t.fin_at)}</span>}
           </span>
@@ -134,7 +135,7 @@ export default async function TourneePage({ params }: { params: Promise<{ id: st
           <EmptyState
             icon={Flag}
             titre="Aucun passage prévu"
-            texte="Aucun client actif dans cette zone au moment de la planification. Scannez un QR code pour ajouter un passage hors planning."
+            texte="Aucun client actif dans ce choix au moment de la planification. Scannez un QR code pour ajouter un passage hors planning."
           />
         </div>
       )}
@@ -196,6 +197,7 @@ export default async function TourneePage({ params }: { params: Promise<{ id: st
               { ton: 'neutre', label: 'Autre' },
               { ton: 'direct', label: 'Équipe (en direct)' },
             ]}
+            zones={t.contour ? [{ id: 'secteur', nom: 'Secteur choisi pour la tournée', contour: t.contour }] : undefined}
             hauteur={420}
             sansPosition={passages.filter((p) => p.client.lat == null || p.client.lng == null).length}
           />
