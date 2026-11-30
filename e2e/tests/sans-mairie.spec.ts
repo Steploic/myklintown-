@@ -13,7 +13,7 @@ test.describe('le précollecteur trace ses zones', () => {
   test.use({ storageState: session('precoA') });
 
   test('dessiner sa zone, la retrouver, la supprimer', async ({ page }) => {
-    await page.goto('/precollecteur/zones');
+    await page.goto('/precollecteur/carte?vue=zones');
     await expect(page.getByRole('heading', { name: 'Mes zones' })).toBeVisible();
     await page.getByRole('button', { name: 'Dessiner une zone' }).click();
     const carte = page.locator('.leaflet-container');

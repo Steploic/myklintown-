@@ -1992,6 +1992,63 @@ export const ATTAQUES = [
       });
     },
   },
+  // ---- Planification sur la carte (migration 0032) ----
+  {
+    id: 'planifier-pour-autrui',
+    titre: 'Un concurrent, un intrus, un employé ou un visiteur planifie une tournée dans l’entreprise A (planifier_tournee)',
+    async jouer(db, s) {
+      const essais = [];
+      for (const qui of [s.gerantB, s.intrus, s.employe, 'anon']) {
+        essais.push(await essaiAnnule(db, qui, async (tx) => {
+          const t = await valeur(tx, `select public.planifier_tournee($1, current_date)`, [s.entA]);
+          return !!t;
+        }));
+      }
+      return essais.some(Boolean);
+    },
+  },
+  {
+    id: 'planifier-references-concurrentes',
+    titre: 'Le gérant A planifie avec le client, l’employé, le tricycle ou la zone de ses concurrents',
+    async jouer(db, s) {
+      const essais = [];
+      // Le client de B glissé dans un choix sur la carte.
+      essais.push(await essaiAnnule(db, s.gerantA, async (tx) => {
+        const t = await valeur(tx, `select public.planifier_tournee($1, current_date, 'choix', p_clients => $2::uuid[])`, [s.entA, [s.clientA, s.clientB]]);
+        return (await valeur(tx, `select count(*)::int from public.collectes where tournee_id = $1 and client_id = $2`, [t, s.clientB])) > 0;
+      }));
+      // L'employé de B dans l'équipe.
+      essais.push(await essaiAnnule(db, s.gerantA, async (tx) => {
+        const t = await valeur(tx, `select public.planifier_tournee($1, current_date, p_equipe => $2::uuid[])`, [s.entA, [s.employeB]]);
+        return (await valeur(tx, `select count(*)::int from public.tournee_equipe where tournee_id = $1 and employe_id = $2`, [t, s.employeB])) > 0;
+      }));
+      // Le tricycle de B, la zone de D.
+      essais.push(await essaiAnnule(db, s.gerantA, async (tx) => !!(await valeur(tx, `select public.planifier_tournee($1, current_date, p_tricycle => $2)`, [s.entA, s.tricycleB]))));
+      essais.push(await essaiAnnule(db, s.gerantA, async (tx) => !!(await valeur(tx, `select public.planifier_tournee($1, current_date, 'zone', $2)`, [s.entA, s.zoneD]))));
+      return essais.some(Boolean);
+    },
+  },
+  {
+    id: 'tournee-description-hors-norme',
+    titre: 'Le gérant écrit sur sa tournée un secteur tracé illisible ou énorme, ou mille quartiers (description de 0032)',
+    async jouer(db, s) {
+      const enorme = { type: 'Polygon', coordinates: [Array.from({ length: 3000 }, (_, i) => [11.5 + Math.cos(i) / 100, 3.85 + Math.sin(i) / 100])] };
+      enorme.coordinates[0].push(enorme.coordinates[0][0]);
+      const essais = [];
+      for (const [contour, quartiers] of [
+        [JSON.stringify({ type: 'Point', coordinates: [11.5, 3.85] }), null],
+        [JSON.stringify(enorme), null],
+        [null, Array.from({ length: 1000 }, (_, i) => `Quartier ${i}`)],
+      ]) {
+        essais.push(await essaiAnnule(db, s.gerantA, async (tx) => {
+          const r = await tx.query(`update public.tournees_precollecte set perimetre = 'choix', contour = $2::jsonb, quartiers = $3::text[] where id = $1 returning id`,
+            [s.tourneeA, contour, quartiers]);
+          return r.rows.length === 1;
+        }));
+      }
+      return essais.some(Boolean);
+    },
+  },
 ];
 
 /** Migration 0030 (reversements aux précollecteurs, remboursements) présente dans la base ? */
@@ -3740,6 +3797,90 @@ export const PARCOURS = [
       });
       const attendu = { agent: 2, gerant: 2, admin: 2, sauf: 1, mardi: 'La semaine commence un lundi' };
       if (JSON.stringify(constat) !== JSON.stringify(attendu)) throw new Error(`compte de la semaine : ${JSON.stringify(constat)}`);
+    },
+  },
+  // ---- Planification sur la carte (migration 0032) ----
+  {
+    titre: 'Migration 0032 rejouée : contrôle « OK » sur les lignes 1 à 3, deux fois',
+    async jouer(db) {
+      const sql = migration('20261130000032');
+      if (!sql) return;
+      for (let passage = 0; passage < 2; passage++) {
+        const controle = (await db.exec(sql)).at(-1).rows;
+        const ko = controle.filter((r, i) => i < 3 && r.resultat !== 'OK');
+        if (ko.length) throw new Error(JSON.stringify(ko));
+      }
+    },
+  },
+  {
+    titre: 'Planifier sur la carte : clients actifs choisis (suspendu écarté), quartiers et secteur gardés, équipe vue par l’employé ; zone, tous, équipage du tricycle ; l’ancienne planification marche encore',
+    async jouer(db, s) {
+      if (!(await valeur(db, `select to_regprocedure('public.planifier_tournee(uuid, date, text, uuid, uuid[], text[], jsonb, uuid, uuid[], text)') is not null`))) return;
+      const ids = [];
+      let c1;
+      let c2;
+      try {
+        c1 = await comme(db, s.gerantA, (tx) => valeur(tx,
+          `insert into public.clients (entreprise_id, nom, telephone, plan_id, quartier, lat, lng) values ($1, 'Foyer Nsam', '677000321', $2, 'Nsam', 3.85, 11.50) returning id`, [s.entA, s.plan]));
+        c2 = await valeur(db,
+          `insert into public.clients (entreprise_id, nom, telephone, plan_id, quartier, statut) values ($1, 'Foyer suspendu', '677000322', $2, 'Nsam', 'suspendu') returning id`, [s.entA, s.plan]);
+        const passages = async (t) => (await db.query(`select client_id from public.collectes where tournee_id = $1 and statut = 'prevue' order by client_id`, [t])).rows.map((r) => r.client_id);
+        const equipe = async (t) => (await db.query(`select employe_id from public.tournee_equipe where tournee_id = $1`, [t])).rows.map((r) => r.employe_id);
+        const attendu = (liste) => [...liste].sort();
+
+        // 1. Choix sur la carte.
+        const t1 = await comme(db, s.gerantA, (tx) => valeur(tx,
+          `select public.planifier_tournee($1, current_date + 1, 'choix', null, $2::uuid[], $3::text[], $4::jsonb, null, $5::uuid[], '  Marché le matin  ')`,
+          [s.entA, [s.clientA, c1, c2, c1], [' Nsam ', 'Nsam', '', 'Mimboman'], JSON.stringify(CONTOUR_Z), [s.employeA]]));
+        ids.push(t1);
+        if (JSON.stringify(await passages(t1)) !== JSON.stringify(attendu([s.clientA, c1]))) throw new Error(`choix : ${await passages(t1)}`);
+        const t1l = (await db.query(`select perimetre, quartiers, contour, zone_id, employe_id, notes, date = current_date + 1 as date_ok from public.tournees_precollecte where id = $1`, [t1])).rows[0];
+        if (t1l.perimetre !== 'choix' || JSON.stringify(t1l.quartiers) !== '["Nsam","Mimboman"]' || t1l.contour?.type !== 'Polygon'
+            || t1l.zone_id !== null || t1l.employe_id !== s.employeA || t1l.notes !== 'Marché le matin' || !t1l.date_ok) {
+          throw new Error(`tournée choisie : ${JSON.stringify(t1l)}`);
+        }
+        if (JSON.stringify(await equipe(t1)) !== JSON.stringify([s.employeA])) throw new Error('équipe du choix');
+        // L'employé de l'équipe la voit, avec ses deux passages.
+        const vue = await comme(db, s.employe, async (tx) => ({
+          t: await valeur(tx, `select count(*)::int from public.tournees_precollecte where id = $1`, [t1]),
+          p: await valeur(tx, `select count(*)::int from public.collectes where tournee_id = $1`, [t1]),
+        }));
+        if (vue.t !== 1 || vue.p !== 2) throw new Error(`vue de l'employé : ${JSON.stringify(vue)}`);
+
+        // 2. Une zone : ses clients actifs, et eux seuls.
+        const t2 = await comme(db, s.gerantA, (tx) => valeur(tx, `select public.planifier_tournee($1, current_date, 'zone', $2)`, [s.entA, s.zone]));
+        ids.push(t2);
+        const dansZone = (await db.query(`select id from public.clients where entreprise_id = $1 and zone_id = $2 and statut = 'actif'`, [s.entA, s.zone])).rows.map((r) => r.id);
+        if (JSON.stringify(await passages(t2)) !== JSON.stringify(attendu(dansZone))) throw new Error('zone');
+        const t2l = (await db.query(`select perimetre, zone_id from public.tournees_precollecte where id = $1`, [t2])).rows[0];
+        if (t2l.perimetre !== 'zone' || t2l.zone_id !== s.zone) throw new Error(`tournée de zone : ${JSON.stringify(t2l)}`);
+
+        // 3. Tous, sans équipe cochée : l'équipage du tricycle.
+        await db.query(`insert into public.tricycle_employes (tricycle_id, employe_id) values ($1, $2) on conflict do nothing`, [s.tricycleA, s.employeA]);
+        const t3 = await comme(db, s.gerantA, (tx) => valeur(tx, `select public.planifier_tournee($1, current_date, p_tricycle => $2)`, [s.entA, s.tricycleA]));
+        ids.push(t3);
+        const actifs = (await db.query(`select id from public.clients where entreprise_id = $1 and statut = 'actif'`, [s.entA])).rows.map((r) => r.id);
+        if (JSON.stringify(await passages(t3)) !== JSON.stringify(attendu(actifs))) throw new Error('tous');
+        if (JSON.stringify(await equipe(t3)) !== JSON.stringify([s.employeA])) throw new Error('équipage du tricycle');
+
+        // 4. Refus clairs : aucun client, aucun client actif, secteur illisible ; rien n'est créé.
+        const avant = await valeur(db, `select count(*)::int from public.tournees_precollecte where entreprise_id = $1`, [s.entA]);
+        for (const [clients, contour] of [[[], null], [[c2], null], [[c1], JSON.stringify({ type: 'Polygon', coordinates: [[[11.5, 3.85]]] })]]) {
+          if (await accepte(db, s.gerantA, `select public.planifier_tournee($1, current_date, 'choix', null, $2::uuid[], null, $3::jsonb)`, [s.entA, clients, contour])) {
+            throw new Error(`choix accepté : ${JSON.stringify(clients)}`);
+          }
+        }
+        if ((await valeur(db, `select count(*)::int from public.tournees_precollecte where entreprise_id = $1`, [s.entA])) !== avant) throw new Error('tournée laissée par un refus');
+
+        // 5. L'application d'avant (écritures directes) marche encore entre la migration et le déploiement.
+        const t5 = await comme(db, s.gerantA, (tx) => valeur(tx, `insert into public.tournees_precollecte (entreprise_id, date, zone_id) values ($1, current_date, $2) returning id`, [s.entA, s.zone]));
+        ids.push(t5);
+        await comme(db, s.gerantA, (tx) => tx.query(`insert into public.collectes (entreprise_id, tournee_id, client_id, date_prevue) values ($1, $2, $3, current_date)`, [s.entA, t5, s.clientA]));
+      } finally {
+        await db.query(`delete from public.tournees_precollecte where id = any($1::uuid[])`, [ids.filter(Boolean)]);
+        await db.query(`delete from public.tricycle_employes where tricycle_id = $1 and employe_id = $2`, [s.tricycleA, s.employeA]);
+        await db.query(`delete from public.clients where id = any($1::uuid[])`, [[c1, c2].filter(Boolean)]);
+      }
     },
   },
 ];

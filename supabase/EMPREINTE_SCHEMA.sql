@@ -19,7 +19,7 @@
 -- Fichier GÉNÉRÉ par supabase/tests-securite/empreinte.mjs à partir des
 -- migrations du dépôt (dernière : 20261130000034_passages_semaine). Ne pas le modifier à la main :
 -- après toute nouvelle migration, `npm run empreinte` dans supabase/tests-securite.
--- Empreinte attendue : 153 fonctions, 59 tables, 111 politiques, 74 déclencheurs, 150 index, 321 contraintes, 23 types, 3 stockages.
+-- Empreinte attendue : 154 fonctions, 59 tables, 111 politiques, 74 déclencheurs, 150 index, 322 contraintes, 23 types, 3 stockages.
 -- =============================================================================
 with attendu (categorie, objet, valeur, migration) as (
   values
@@ -310,6 +310,7 @@ with attendu (categorie, objet, valeur, migration) as (
     ('contrainte', 'tournees · tournees_collecteur_user_id_fkey', 'f|1b5402a446aa', '20260526000001_init'),
     ('contrainte', 'tournees · tournees_pkey', 'p|90276e02fff4', '20260526000001_init'),
     ('contrainte', 'tournees · tournees_secteur_id_fkey', 'f|c15f95863330', '20260526000001_init'),
+    ('contrainte', 'tournees_precollecte · tournees_perimetre_valide', 'c|512dba3ae135', '20261130000032_tournees_sur_carte'),
     ('contrainte', 'tournees_precollecte · tournees_precollecte_employe_id_fkey', 'f|59882d715012', '20260928000004_pivot_precollecteurs'),
     ('contrainte', 'tournees_precollecte · tournees_precollecte_entreprise_id_fkey', 'f|c633954251b9', '20260928000004_pivot_precollecteurs'),
     ('contrainte', 'tournees_precollecte · tournees_precollecte_pkey', 'p|90276e02fff4', '20260928000004_pivot_precollecteurs'),
@@ -521,6 +522,7 @@ with attendu (categorie, objet, valeur, migration) as (
     ('fonction', 'passages_faits_semaine(p_clients uuid[], p_lundi date, p_sauf_tournee uuid)', '7910d943e060|definer|search_path=public|anon=non|connecte=oui', '20261130000034_passages_semaine'),
     ('fonction', 'peut_agir_sur_tournee(p_tournee uuid)', 'ef20f4e1c52f|definer|search_path=public|anon=non|connecte=oui', '20261005000007_espace_employe'),
     ('fonction', 'pieces_manquantes(p_entreprise uuid)', '2dd51ea69041|invoker|search_path=public|anon=non|connecte=oui', '20261127000028_autorisation_obligatoire'),
+    ('fonction', 'planifier_tournee(p_entreprise uuid, p_date date, p_perimetre text, p_zone uuid, p_clients uuid[], p_quartiers text[], p_contour jsonb, p_tricycle uuid, p_equipe uuid[], p_notes text)', '29f5d56d13b1|definer|search_path=public|anon=non|connecte=oui', '20261130000032_tournees_sur_carte'),
     ('fonction', 'pointer_passage(p_collecte uuid, p_statut text, p_motif text, p_horodatage timestamp with time zone)', '29f0e2489fb6|definer|search_path=public|anon=non|connecte=oui', '20261019000013_delai_grace_blocage'),
     ('fonction', 'positions_en_direct()', '631a7fbf9cfc|definer|search_path=public|anon=non|connecte=oui', '20261005000007_espace_employe'),
     ('fonction', 'precollecteur_verifie(p_entreprise uuid)', 'a1247091a845|definer|search_path=public|anon=non|connecte=oui', '20261114000022_liste_attente_gardes_creation'),
@@ -887,7 +889,7 @@ with attendu (categorie, objet, valeur, migration) as (
     ('table', 'structures', 'table|rls=oui|colonnes=596fc7aa7651|anon=-', '20261114000022_liste_attente_gardes_creation'),
     ('table', 'tournee_equipe', 'table|rls=oui|colonnes=a1b454c6e480|anon=siud', '20261005000007_espace_employe'),
     ('table', 'tournees', 'table|rls=oui|colonnes=09554e1f55a9|anon=-', '20261114000022_liste_attente_gardes_creation'),
-    ('table', 'tournees_precollecte', 'table|rls=oui|colonnes=3c8e778c6e8d|anon=siud', '20260928000004_pivot_precollecteurs'),
+    ('table', 'tournees_precollecte', 'table|rls=oui|colonnes=2577178da71d|anon=siud', '20261130000032_tournees_sur_carte'),
     ('table', 'tricycle_employes', 'table|rls=oui|colonnes=8589ad6e6831|anon=siud', '20260928000004_pivot_precollecteurs'),
     ('table', 'tricycles', 'table|rls=oui|colonnes=1178e04bdded|anon=siud', '20260928000004_pivot_precollecteurs'),
     ('table', 'v_clients_statut', 'vue|rls=non|invoker=oui|colonnes=2344a75862fd|anon=siud', '20261110000018_devis_tarif_abonne'),

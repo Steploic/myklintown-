@@ -17,7 +17,7 @@ export function CarteTournee({ t }: { t: TourneeEquipe }) {
             {auj && <span className="chip-info ml-2">Aujourd’hui</span>}
           </p>
           <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-small text-muted-foreground">
-            <span className="inline-flex items-center gap-1"><MapPinned size={14} /> {t.zone_nom ?? 'Tous les clients'}</span>
+            <span className="inline-flex items-center gap-1"><MapPinned size={14} /> {t.perimetre}</span>
             {t.tricycle_nom && <span className="inline-flex items-center gap-1"><Bike size={14} /> {t.tricycle_nom}</span>}
             {t.equipe.length > 0 && <span className="inline-flex items-center gap-1"><Users size={14} /> {t.equipe.join(', ')}</span>}
           </p>
