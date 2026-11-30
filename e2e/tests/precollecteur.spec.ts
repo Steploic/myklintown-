@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { request } from '@playwright/test';
 import { compte, emailDe, identifiants, JPEG_1PX } from '../../apps/web/tests/support/fixtures';
 import { etat, expect, RUN, SANS_MIGRATION_0011, session, test } from './base';
 
@@ -55,6 +56,23 @@ test.describe('précollecteur : inscription et démarrage', () => {
     await expect(page.getByText('Autorisation déposée')).toBeVisible({ timeout: 30_000 });
     // La pièce déposée clôt la demande d'accompagnement.
     await expect(aide.getByText('Obtenue')).toBeVisible();
+
+    // CNI du responsable (30/11/2026) : recto et verso, sans quoi le dossier ne part pas.
+    await expect(page.getByText(/Il manque encore : la CNI du responsable \(recto et verso\)/)).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Soumettre mon dossier pour vérification' })).toHaveCount(0);
+    await page.getByLabel('Choisir une photo du recto').setInputFiles({ name: 'recto.jpg', mimeType: 'image/jpeg', buffer: JPEG_1PX });
+    await expect(page.getByText('Une face manque')).toBeVisible({ timeout: 30_000 });
+    await page.getByLabel('Choisir une photo du verso').setInputFiles({ name: 'verso.jpg', mimeType: 'image/jpeg', buffer: JPEG_1PX });
+    await expect(page.getByText('CNI déposée')).toBeVisible({ timeout: 30_000 });
+    // La photo s'ouvre par un lien signé créé à la demande, pour ce compte seulement.
+    const lien = await page.getByRole('link', { name: 'Voir le recto' }).getAttribute('href');
+    expect(lien).toMatch(/^\/api\/identite\/[0-9a-f-]{36}$/);
+    const photo = await page.request.get(lien!);
+    expect(photo.status()).toBe(200);
+    expect(photo.headers()['content-type']).toMatch(/^image\//);
+    const anonyme = await request.newContext({ baseURL: new URL(page.url()).origin });
+    expect((await anonyme.get(lien!, { maxRedirects: 0 })).status()).toBe(401);
+    await anonyme.dispose();
 
     await page.getByRole('button', { name: 'Soumettre mon dossier pour vérification' }).click();
     // Le formulaire disparaît avec la page mise à jour : on lit l'état du dossier, pas le message.
@@ -183,6 +201,15 @@ test.describe('précollecteur : exploitation', () => {
     await page.locator('#e-nom').fill('Agent Terrain');
     await page.locator('#e-nom').locator('xpath=ancestor::form').getByRole('button', { name: 'Ajouter' }).click();
     await expect(page.getByText('Agent Terrain a rejoint l’équipe.')).toBeVisible();
+    // CNI de l'employé (30/11/2026) : demandée, jamais bloquante ; le gérant lui lit d'abord le texte d'information.
+    const fiche = page.locator('li[id^="employe-"]', { hasText: 'Agent Terrain' });
+    await expect(fiche.getByText('CNI à photographier')).toBeVisible();
+    await fiche.getByText('Photographier sa CNI').click();
+    await expect(fiche.getByText(/jamais publiée/)).toBeVisible();
+    await expect(fiche.getByLabel('Choisir une photo du recto')).toBeDisabled();
+    await fiche.getByLabel('J’ai lu ce texte à Agent Terrain, qui accepte.').check();
+    await fiche.getByLabel('Choisir une photo du recto').setInputFiles({ name: 'recto.jpg', mimeType: 'image/jpeg', buffer: JPEG_1PX });
+    await expect(fiche.getByText('CNI : une face manque')).toBeVisible({ timeout: 30_000 });
     await page.getByText('Ajouter un tricycle').click();
     await page.locator('#t-nom').fill('Tricycle UI');
     await page.locator('#t-imm').fill('CE-999-UI');

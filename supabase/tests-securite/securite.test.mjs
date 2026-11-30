@@ -109,7 +109,7 @@ describe('Invariants (valables pour toute future migration)', () => {
   });
 
   test('le compte anonyme ne lit aucune donnée personnelle', async () => {
-    for (const table of ['profiles', 'clients', 'factures', 'paiements_clients', 'employes', 'demandes_abonnement', 'incidents_precollecte', 'positions_tournee', 'acceptations_documents', 'factures_compteurs']) {
+    for (const table of ['profiles', 'clients', 'factures', 'paiements_clients', 'employes', 'demandes_abonnement', 'incidents_precollecte', 'positions_tournee', 'acceptations_documents', 'factures_compteurs', 'pieces_identite']) {
       // 0 ligne (RLS), ou accès refusé d'emblée (droits retirés au rôle anon).
       const n = await comme(db, 'anon', async (tx) => (await tx.query(`select count(*)::int n from public.${table}`)).rows[0].n).catch((e) => {
         if (/permission denied/i.test(e.message)) return 0;
