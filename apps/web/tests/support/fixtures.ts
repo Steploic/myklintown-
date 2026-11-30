@@ -182,6 +182,23 @@ export async function interrupteurMairies(ouverts: boolean): Promise<boolean> {
   return (data ?? []).length > 0;
 }
 
+/**
+ * CNI du responsable exigée ou seulement demandée (interrupteur
+ * `cni_responsable_obligatoire`, migration 20261130000035 : demandée en
+ * production pendant les tests de l'équipe). Base de TEST seulement. `false`
+ * si la base n'a pas l'interrupteur (migration non jouée).
+ */
+export async function interrupteurCni(exigee: boolean): Promise<boolean> {
+  if (BASE !== 'test' || !ENV_TESTS.SUPABASE_SECRET_KEY) return false;
+  const { data, error } = await serviceBaseDeTest()
+    .from('parametres_plateforme')
+    .update({ valeur: exigee ? 1 : 0 })
+    .eq('cle', 'cni_responsable_obligatoire')
+    .select('cle');
+  if (error) throw new Error(`Interrupteur de la CNI : ${error.message}`);
+  return (data ?? []).length > 0;
+}
+
 /** La base cloisonne-t-elle la Mairie par commune (migration 20261019000016) ? */
 export async function avecCommunesMairie(sb: SupabaseClient): Promise<boolean> {
   return !(await sb.from('mairie_communes').select('commune_id').limit(1)).error;

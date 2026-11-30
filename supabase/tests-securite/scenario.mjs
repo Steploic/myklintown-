@@ -78,6 +78,9 @@ const avec0027 = (db) => valeur(db, `select to_regprocedure('public.mairies_acti
 const avec0029 = (db) => valeur(db, `select to_regclass('public.accompagnements') is not null`);
 /** Migration 0033 (photos de CNI du responsable et des employés) présente dans la base ? */
 const avec0033 = (db) => valeur(db, `select to_regclass('public.pieces_identite') is not null`);
+/** Migration 0035 (interrupteur de la CNI du responsable) présente dans la base ? */
+const avec0035 = (db) => valeur(db,
+  `select pg_get_functiondef('public.pieces_manquantes(uuid)'::regprocedure) like '%cni_responsable_obligatoire%'`);
 
 /** Horodatage d'un nom de photo de CNI (comme l'application : millisecondes, ici rendues uniques). */
 let compteurPhotos = 0;
@@ -245,6 +248,11 @@ export async function preparer(db) {
   // Accès Mairie OUVERTS pour ce jeu de données (depuis 0027, la production les
   // ferme) : les attaques et parcours « sans Mairie » les ferment eux-mêmes.
   await db.query(`insert into public.parametres_plateforme (cle, valeur) values ('mairies_actives', '1')
+                  on conflict (cle) do update set valeur = excluded.valeur`);
+  // CNI du responsable EXIGÉE pour ce jeu de données (la règle du lancement ;
+  // 0035 la rend facultative en production pendant les tests de l'équipe) :
+  // le parcours « interrupteur fermé » le ferme lui-même.
+  await db.query(`insert into public.parametres_plateforme (cle, valeur) values ('cni_responsable_obligatoire', '1')
                   on conflict (cle) do update set valeur = excluded.valeur`);
   // Comptes
   s.admin = await creerCompte(db, 'admin@test.cm');
@@ -4082,6 +4090,57 @@ export const PARCOURS = [
       const liste = await comme(db, 'service', async (tx) => (await tx.query(`select chemin, motif from public.identites_a_effacer()`)).rows);
       if (!liste.some((r) => r.chemin === recto && r.motif === 'orpheline')) throw new Error('ancienne photo oubliée par l’effacement');
       if (liste.some((r) => r.chemin === nouveau || r.chemin === verso)) throw new Error('photo en service proposée à l’effacement');
+    },
+  },
+  {
+    titre: 'CNI du responsable facultative (interrupteur fermé, 0035) : dossier soumis et validé sans elle ; un premier dépôt garde la validation ; un remplacement renvoie en vérification ; rouvert, elle redevient exigée',
+    async jouer(db, s) {
+      if (!(await avec0035(db))) return;
+      const statut = (ent) => valeur(db, `select dossier_statut from public.entreprises where id = $1`, [ent]);
+      const inscrire = async (suffixe, niu) => {
+        const g = await creerCompte(db, `cni.facultative.${suffixe}.${Date.now()}@test.cm`, 'precollecteur');
+        const ent = await comme(db, g, (tx) => valeur(tx,
+          `select public.inscrire_mon_entreprise($1, '690112277', 'Nsam, carrefour', $2, null, $3::uuid[], array['Nsam'], true)`,
+          [`Propreté Facultative ${suffixe}`, niu, [s.yde3]]));
+        await comme(db, g, async (tx) => {
+          await tx.query(`insert into storage.objects (bucket_id, name) values ('dossiers', $1), ('dossiers', $2)`, [`${ent}/permis.pdf`, `${ent}/autorisation-yde3.jpg`]);
+          await tx.query(`select public.enregistrer_piece_dossier('permis', $1)`, [`${ent}/permis.pdf`]);
+          await tx.query(`select public.enregistrer_piece_dossier('autorisation', $1, $2)`, [`${ent}/autorisation-yde3.jpg`, s.yde3]);
+        });
+        return { g, ent };
+      };
+      const interrupteur = (v) => db.query(`update public.parametres_plateforme set valeur = $1::jsonb where cle = 'cni_responsable_obligatoire'`, [v]);
+      const avant = await valeur(db, `select valeur::text from public.parametres_plateforme where cle = 'cni_responsable_obligatoire'`);
+      try {
+        await interrupteur('0');
+        const { g, ent } = await inscrire('A', 'M012345678905E');
+        const manque = await comme(db, g, (tx) => valeur(tx, `select public.pieces_manquantes($1)`, [ent]));
+        if (manque.length) throw new Error(`pièces manquantes sans CNI : ${manque.join()}`);
+        await comme(db, g, (tx) => tx.query(`select public.soumettre_mon_dossier()`));
+        await comme(db, s.admin, (tx) => tx.query(`select public.statuer_dossier($1, 'valide')`, [ent]));
+        if ((await statut(ent)) !== 'valide') throw new Error('dossier non validé sans CNI, interrupteur fermé');
+
+        // Premier dépôt (recto puis verso) : la validation reste.
+        const [recto] = await comme(db, g, (tx) => cniDeposee(tx, ent));
+        if ((await statut(ent)) !== 'valide') throw new Error('premier dépôt de la CNI : validation retirée');
+        // Remplacement : l'identité change, nouvelle vérification.
+        const nouveau = `${ent}/responsable/recto-${horodatage()}.jpg`;
+        const ancien = await comme(db, g, async (tx) => {
+          await tx.query(`insert into storage.objects (bucket_id, name) values ('identites', $1)`, [nouveau]);
+          return valeur(tx, `select public.enregistrer_piece_identite(null, 'recto', $1)`, [nouveau]);
+        });
+        if (ancien !== recto) throw new Error(`ancienne photo rendue : ${ancien}`);
+        if ((await statut(ent)) !== 'soumis') throw new Error('CNI remplacée sans nouvelle vérification');
+
+        // Interrupteur rouvert (lancement) : la CNI redevient exigée.
+        await interrupteur('1');
+        const b = await inscrire('B', 'M012345678906F');
+        const manqueB = await comme(db, b.g, (tx) => valeur(tx, `select public.pieces_manquantes($1)`, [b.ent]));
+        if (manqueB.join() !== 'la CNI du responsable (recto et verso)') throw new Error(`interrupteur ouvert : ${manqueB.join() || 'rien ne manque'}`);
+        if (await accepte(db, b.g, `select public.soumettre_mon_dossier()`)) throw new Error('soumis sans CNI, interrupteur ouvert');
+      } finally {
+        await interrupteur(avant ?? '1');
+      }
     },
   },
   {
