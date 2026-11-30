@@ -152,6 +152,10 @@
 /* Leaflet — overrides pour matcher la charte */
 .leaflet-container {
   font-family: var(--font-barlow), sans-serif !important;
+  /* Les calques de Leaflet ont des z-index de 400 à 1000 : sans contexte
+     d'empilement propre, la carte passait par-dessus le menu latéral (z-50),
+     l'en-tête et la barre du bas (retour de l'équipe, 29/11/2026). */
+  isolation: isolate;
 }
 
 /* Couleurs conservées à l'impression (bandeau de l'étiquette QR, en-têtes) :

@@ -9,6 +9,7 @@ import { normaliserNom } from './metier';
 import { destinationApresConnexion } from './destination';
 import { origineDemande, type Supa } from './server';
 import { enregistrerAcceptation } from './acceptations';
+import { messageLisible } from '@/lib/format';
 
 export interface AuthState {
   error?: string;
@@ -87,7 +88,7 @@ export async function signUpAction(_prev: AuthState, formData: FormData): Promis
     if (/already registered|already exists/i.test(error.message)) {
       return { error: 'Un compte existe déjà avec cette adresse. Connectez-vous, ou utilisez « Mot de passe oublié ».' };
     }
-    return { error: error.message };
+    return { error: messageLisible(error) };
   }
 
   // Si la confirmation e-mail est désactivée, une session est créée → on entre directement.

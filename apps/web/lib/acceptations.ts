@@ -1,5 +1,6 @@
 import { rpc, type Supa } from './server';
 import { fonctionAbsente, TYPES_DOCUMENTS_ABONNE, type TypeDocument } from './documents';
+import { messageLisible } from '@/lib/format';
 
 /**
  * Enregistre l'acceptation de la dernière version publiée de la charte et du
@@ -16,5 +17,5 @@ export async function enregistrerAcceptation(
   if (!types.length) return null;
   const { error } = await rpc(supabase, 'accepter_documents', { p_types: [...types], p_client: clientId });
   if (!error || fonctionAbsente(error)) return null;
-  return error.message;
+  return messageLisible(error);
 }

@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { lireErreur } from '@/lib/erreur-flash';
 import { notFound } from 'next/navigation';
 import { CalendarCheck, CheckCircle2, FileText, Link2, MapPin, MessageCircle, Pencil, Printer, Receipt, ScrollText, UserCheck } from 'lucide-react';
 import { PrecoShell } from '@/components/precollecteur/shell';
@@ -23,25 +24,11 @@ import { paiementEnLigneDisponible } from '@/lib/paiement/service';
 import { encaissementEnLigneOuvert } from '@/lib/paiement/regles';
 import { qrSvg } from '@/lib/qr';
 import { urlsPreuves } from '@/lib/preuves';
-import {
-  CATEGORIES_INCIDENT,
-  dateFr,
-  dateHeureFr,
-  fcfa,
-  isoJour,
-  joursEntre,
-  messageEcheance,
-  messageRelance,
-  METHODES_PAIEMENT,
-  niveauRelance,
-  STATUT_COLLECTE,
-  STATUT_INCIDENT,
-  statutAbonnement,
-  telInternational,
-  telLisible,
-} from '@/lib/format';
 import { libelleFrequence, libelleTarif } from '@/lib/devis';
+import { passagesFaitsSemaine } from '@/lib/clients-tournee';
+import { compteSemaine, passagesFaitsDansLaSemaine, semaineEnCours } from '@/lib/semaine';
 import type { ClientStatut, Collecte, Facture, Incident, Paiement, Zone } from '@/lib/types';
+import { CATEGORIES_INCIDENT, dateFr, dateHeureFr, fcfa, isoJour, joursEntre, messageEcheance, messageRelance, METHODES_PAIEMENT, niveauRelance, STATUT_COLLECTE, STATUT_INCIDENT, statutAbonnement, telInternational, telLisible } from '@/lib/format';
 
 export const metadata = { title: 'Fiche client' };
 
@@ -53,7 +40,8 @@ export default async function FicheClientPage({
   searchParams: Promise<{ cree?: string; lien?: string; facture?: string; erreur?: string }>;
 }) {
   const { id } = await params;
-  const { cree, lien, facture: factureLien, erreur } = await searchParams;
+  const { cree, lien, facture: factureLien, erreur: idErreur } = await searchParams;
+  const erreur = await lireErreur(idErreur);
   const { supabase, entreprise } = await requireEntreprise();
 
   const { data: c } = await supabase
@@ -72,7 +60,8 @@ export default async function FicheClientPage({
   const enLigne = paiementEnLigneDisponible() && encaissementEnLigneOuvert(entreprise);
   const urlLien = lien ? `${await origineDemande()}/payer/${lien}` : null;
 
-  const [fa, pa, co, inc, re, em, za, ch, ra] = await Promise.all([
+  const semaine = semaineEnCours();
+  const [fa, pa, co, inc, re, em, za, ch, ra, sem] = await Promise.all([
     supabase.from('factures').select('*').eq('client_id', id).order('periode_debut', { ascending: false }),
     supabase.from('paiements_clients').select('*').eq('client_id', id).order('created_at', { ascending: false }),
     supabase.from('collectes').select('*').eq('client_id', id).order('date_prevue', { ascending: false }).limit(30),
@@ -90,6 +79,7 @@ export default async function FicheClientPage({
       .gte('created_at', new Date(Date.now() - 30 * 86_400_000).toISOString())
       .order('created_at', { ascending: false })
       .limit(50),
+    passagesFaitsSemaine(supabase, [id], semaine),
   ]);
   const essaisRefuses = ra.error ? [] : rows<{ created_at: string }>(ra.data);
   // Charte et contrat (migration 20261019000014) : absents si la base ne les connaît pas encore.
@@ -113,6 +103,12 @@ export default async function FicheClientPage({
     paiements.filter((p) => p.facture_id === fid && (p.statut ?? 'valide') === 'valide').reduce((t, p) => t + p.montant_fcfa, 0);
   const enAttente = factures.filter((f) => f.statut === 'emise');
   const realisees = collectes.filter((x) => x.statut === 'realisee').length;
+  // Passages de la semaine en cours (lundi → dimanche, heure de Yaoundé). Avant
+  // la migration 20261130000034, on compte sur les 30 derniers passages lus ici.
+  const cetteSemaine = compteSemaine(
+    sem ? (sem.get(id) ?? 0) : passagesFaitsDansLaSemaine(collectes, semaine),
+    client.passages_semaine,
+  );
 
   return (
     <PrecoShell path="/precollecteur/clients">
@@ -180,9 +176,15 @@ export default async function FicheClientPage({
                 <dt className="text-small text-muted-foreground">Reste dû</dt>
                 <dd className={`num font-semibold ${Number(client.montant_impaye) > 0 ? 'text-terrain-stop' : 'text-brand-ink'}`}>{fcfa(client.montant_impaye)}</dd>
               </div>
-              <div>
-                <dt className="text-small text-muted-foreground">Collectes réalisées</dt>
-                <dd className="num font-semibold text-brand-ink">{realisees} / {collectes.length}</dd>
+              <div data-testid="fiche-semaine">
+                <dt className="text-small text-muted-foreground">Cette semaine</dt>
+                <dd className={`num font-semibold ${cetteSemaine.atteint ? 'text-terrain-ok' : 'text-brand-ink'}`}>
+                  {cetteSemaine.court}
+                </dd>
+                <dd className="text-small text-muted-foreground">
+                  du {dateFr(semaine.lundi, { weekday: 'short', day: 'numeric', month: 'short' })} au{' '}
+                  {dateFr(semaine.dimanche, { weekday: 'short', day: 'numeric', month: 'short' })}
+                </dd>
               </div>
               <div>
                 <dt className="text-small text-muted-foreground">Client depuis</dt>
@@ -371,7 +373,11 @@ export default async function FicheClientPage({
           </Section>
 
           {/* Collectes */}
-          <Section titre="Historique des passages" sousTitre="30 derniers passages" flush>
+          <Section
+            titre="Historique des passages"
+            sousTitre={collectes.length ? `30 derniers passages · ${realisees} réalisé${realisees > 1 ? 's' : ''} sur ${collectes.length}` : '30 derniers passages'}
+            flush
+          >
             {collectes.length === 0 ? (
               <p className="px-5 py-6 text-body-sm text-muted-foreground">Aucun passage enregistré.</p>
             ) : (

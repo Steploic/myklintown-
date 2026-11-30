@@ -1,12 +1,14 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
+import { redirigerAvecErreur } from '@/lib/erreur-flash';
 import { redirect } from 'next/navigation';
 import { getSupabase, row, rpc, utilisateurCourant } from '@/lib/server';
 import { clientService } from '@/lib/supabase-service';
-import { estErreurReseau, MESSAGE_RESEAU } from '@/lib/format';
 import { actualiserPaiement, demarrerPaiement, PAIEMENT_INDISPONIBLE, paiementEnLigneDisponible } from './service';
 import { DOSSIER_A_VALIDER, precollecteurVerifie, type Canal, type StatutPaiementEnLigne } from './regles';
+import type { ActionState } from '@/lib/types';
+import { messageLisible } from '@/lib/format';
 
 export interface ResultatDemande {
   reference?: string;
@@ -45,7 +47,7 @@ export async function demanderPaiementTourneeAction(clientId: string, canal: Can
   const supabase = await getSupabase();
   const user = await utilisateurCourant(supabase);
   if (!user) return { error: 'Session expirée : reconnectez-vous.' };
-  const { data: m } = await supabase.from('entreprise_membres').select('entreprise_id').eq('user_id', user.id).limit(1).maybeSingle();
+  const { data: m } = await supabase.from('entreprise_membres').select('entreprise_id').eq('user_id', user.id).order('created_at').limit(1).maybeSingle();
   const entreprise = row<{ entreprise_id: string }>(m)?.entreprise_id;
   if (!entreprise) return { error: 'Réservé à l’équipe du précollecteur.' };
   const { data } = await supabase
@@ -89,7 +91,7 @@ export async function creerLienPaiementAction(fd: FormData) {
   const factureId = String(fd.get('facture_id'));
   const clientId = String(fd.get('client_id'));
   const { data, error } = await rpc(supabase, 'creer_lien_paiement', { p_facture: factureId });
-  if (error) redirect(`/precollecteur/clients/${clientId}?erreur=${encodeURIComponent(estErreurReseau(error) ? MESSAGE_RESEAU : error.message)}`);
+  if (error) return redirigerAvecErreur(`/precollecteur/clients/${clientId}`, messageLisible(error));
   redirect(`/precollecteur/clients/${clientId}?lien=${data as string}&facture=${factureId}`);
 }
 
@@ -108,6 +110,8 @@ async function gerantConnecte() {
     .from('entreprise_membres')
     .select('entreprise_id, role_membre, entreprises(id, dossier_statut, statut)')
     .eq('user_id', user.id)
+    // Même entreprise que celle affichée (lib/precollecteur/context.ts).
+    .order('created_at')
     .limit(1)
     .maybeSingle();
   const m = row<{ role_membre: string; entreprises: { id: string; dossier_statut: string; statut: string } | null }>(data);
@@ -120,14 +124,15 @@ async function changerStatutPaiement(statut: 'actif' | 'inactif') {
   const ent = await gerantConnecte();
   // Fermer reste toujours possible ; ouvrir exige un dossier validé par MyKlinTown
   // et une entreprise non suspendue (revue du 10/11/2026 : un clic suffisait).
-  if (statut === 'actif' && !precollecteurVerifie(ent)) redirect(`${PAGE_PAIEMENT}?erreur=${encodeURIComponent(DOSSIER_A_VALIDER)}`);
+  if (statut === 'actif' && !precollecteurVerifie(ent)) return redirigerAvecErreur(PAGE_PAIEMENT, DOSSIER_A_VALIDER);
   const admin = clientService();
-  if (!admin || !paiementEnLigneDisponible()) redirect(`${PAGE_PAIEMENT}?erreur=${encodeURIComponent(PAIEMENT_INDISPONIBLE)}`);
+  // Fermer ne dépend pas du fournisseur : un gérant doit pouvoir fermer pendant une panne ou après le retrait des clés.
+  if (!admin || (statut === 'actif' && !paiementEnLigneDisponible())) return redirigerAvecErreur(PAGE_PAIEMENT, PAIEMENT_INDISPONIBLE);
   const { error } = await admin
     .from('entreprises')
     .update({ paiement_statut: statut, paiement_maj_at: new Date().toISOString() })
     .eq('id', ent.id);
-  if (error) redirect(`${PAGE_PAIEMENT}?erreur=${encodeURIComponent('Le changement n’a pas pu être enregistré. Réessayez.')}`);
+  if (error) return redirigerAvecErreur(PAGE_PAIEMENT, 'Le changement n’a pas pu être enregistré. Réessayez.');
   revalidatePath('/precollecteur', 'layout');
   redirect(PAGE_PAIEMENT);
 }
@@ -140,4 +145,29 @@ export async function activerPaiementEnLigneAction() {
 /** Le gérant le referme (les paiements déjà lancés suivent leur cours). */
 export async function desactiverPaiementEnLigneAction() {
   await changerStatutPaiement('inactif');
+}
+
+// -----------------------------------------------------------------------------
+// Numéro de reversement du précollecteur (migration 20261129000030)
+// -----------------------------------------------------------------------------
+
+/**
+ * Le gérant déclare (ou change) le numéro Mobile Money où il reçoit ses
+ * reversements. La base le remet « à vérifier » : l'équipe MyKlinTown appelle
+ * le gérant avant le premier virement vers ce numéro.
+ */
+export async function declarerCompteReversementAction(_p: ActionState, fd: FormData): Promise<ActionState> {
+  const supabase = await getSupabase();
+  const { data, error } = await rpc(supabase, 'declarer_compte_reversement', {
+    p_canal: String(fd.get('canal') ?? ''),
+    p_telephone: String(fd.get('telephone') ?? ''),
+    p_titulaire: String(fd.get('titulaire') ?? ''),
+  });
+  if (error) return { error: messageLisible(error) };
+  revalidatePath(PAGE_PAIEMENT);
+  return {
+    ok: data === 'valide'
+      ? 'Numéro inchangé : il reste vérifié.'
+      : 'Numéro enregistré. L’équipe MyKlinTown vous appelle pour le vérifier avant votre premier reversement.',
+  };
 }

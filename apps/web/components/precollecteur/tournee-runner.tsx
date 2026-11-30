@@ -1,14 +1,15 @@
 'use client';
 
-import { useEffect, useState, useTransition } from 'react';
+import { Fragment, useEffect, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { AlertCircle, Banknote, Check, CloudOff, CloudUpload, Loader2, MapPin, QrCode, RotateCcw, ShieldAlert, ShieldCheck, TriangleAlert, X } from 'lucide-react';
+import { AlertCircle, Banknote, CalendarCheck, Check, CloudOff, CloudUpload, Loader2, MapPin, QrCode, RotateCcw, ShieldAlert, ShieldCheck, TriangleAlert, X } from 'lucide-react';
 import { cn } from '@myklintown/ui';
 import { QrScanner } from '@/components/qr-scanner';
 import { encaisserEspecesAction, marquerCollecteAction, scannerClientAction, type ResultatScan } from '@/lib/terrain-actions';
 import { estPanneReseau, fcfa, MOTIFS_NON_REALISEE, statutAbonnement } from '@/lib/format';
 import { consigneTerrain, extraireCodeClient, motifTerrain } from '@/lib/metier';
+import { compteSemaine, rangDansLaTournee, type CompteSemaine } from '@/lib/semaine';
 import type { ConsigneTerrain } from '@/lib/types';
 import { ajouter, oublierRefus, type OperationTerrain } from '@/lib/hors-ligne/file-terrain';
 import { useFileTerrain } from './use-file-terrain';
@@ -37,11 +38,27 @@ export interface Passage {
     couverture_fin?: string | null;
     fin_grace?: string | null;
     plus_ancienne_echeance?: string | null;
+    /** Passages convenus par semaine (devis, fiche). */
+    passages_semaine?: number | null;
   };
+  /**
+   * Passages déjà faits chez cet abonné dans la semaine de la tournée, HORS de
+   * cette tournée (toutes équipes). Celui de la tournée s'y ajoute ici, même
+   * hors ligne. Absent : la base ne sait pas encore compter (rien ne s'affiche).
+   */
+  faitsAilleurs?: number;
 }
 
 /** Résultat affiché après un scan : celui du serveur, ou celui de la liste du jour (hors ligne). */
-type ResultatAffiche = ResultatScan & { horsLigne?: boolean; inconnu?: boolean; code?: string; motif?: string | null };
+type ResultatAffiche = ResultatScan & { horsLigne?: boolean; inconnu?: boolean; code?: string; motif?: string | null; semaine?: string | null };
+
+/** Où en est l'abonné cette semaine, le passage de la tournée compris s'il est fait. */
+function compteDuPassage(p: Passage, fait: boolean): CompteSemaine | null {
+  if (p.faitsAilleurs == null) return null;
+  const c = compteSemaine(p.faitsAilleurs + (fait ? 1 : 0), p.client.passages_semaine);
+  // Sans fréquence sur la fiche et sans passage : rien d'utile à dire.
+  return c.frequence == null && c.faits === 0 ? null : c;
+}
 
 const TERRAIN = {
   ok: { classe: 'bg-terrain-ok', icone: ShieldCheck, consigne: 'Servir' },
@@ -172,6 +189,7 @@ export function TourneeRunner({
         consigne,
         refuse,
         motif: motifTerrain({ ...p.client, consigne_terrain: consigne }),
+        semaine: compteDuPassage(p, !refuse)?.libelle ?? null,
         horsLigne: true,
       });
     };
@@ -181,7 +199,11 @@ export function TourneeRunner({
         const r = await scannerClientAction(tourneeId, texte);
         if (r.reseau) return garder();
         const p = r.client ? passages.find((x) => x.client.code === r.client!.code) : undefined;
-        setResultat({ ...r, motif: p ? motifTerrain({ ...p.client, statut_abonnement: r.client!.statut_abonnement, consigne_terrain: r.consigne ?? p.client.consigne_terrain }) : null });
+        setResultat({
+          ...r,
+          motif: p ? motifTerrain({ ...p.client, statut_abonnement: r.client!.statut_abonnement, consigne_terrain: r.consigne ?? p.client.consigne_terrain }) : null,
+          semaine: p && r.client && !r.error ? (compteDuPassage(p, !r.refuse)?.libelle ?? null) : null,
+        });
         if (r.client && !r.error) {
           if (p) setEtat((m) => new Map(m).set(p.id, r.refuse ? { statut: 'non_realisee', motif: MOTIF_REFUS } : { statut: 'realisee', motif: null }));
           if (r.horsPlanning && !r.refuse) router.refresh();
@@ -203,11 +225,12 @@ export function TourneeRunner({
   const faits = passages.filter((p) => vue(p.id).statut === 'realisee').length;
   const rates = passages.filter((p) => vue(p.id).statut === 'non_realisee').length;
   const restants = passages.length - faits - rates;
-  const ordonnes = [...passages].sort((a, b) => {
-    const sa = vue(a.id).statut === 'prevue' ? 0 : 1;
-    const sb = vue(b.id).statut === 'prevue' ? 0 : 1;
-    return sa - sb || a.client.nom.localeCompare(b.client.nom);
-  });
+  // À servir d'abord ; puis les foyers dont la fréquence de la semaine est déjà
+  // atteinte (passage en plus), mis à part ; puis ceux déjà pointés ici.
+  const rang = (p: Passage) => rangDansLaTournee(vue(p.id).statut, p.faitsAilleurs, p.client.passages_semaine);
+  const ordonnes = [...passages].sort((a, b) => rang(a) - rang(b) || a.client.nom.localeCompare(b.client.nom));
+  const dejaServis = ordonnes.filter((p) => rang(p) === 1).length;
+  const premierDejaServi = ordonnes.find((p) => rang(p) === 1)?.id;
 
   const rs = resultat?.client ? statutAbonnement(resultat.client.statut_abonnement) : null;
   const t = rs ? TERRAIN[resultat?.consigne ? TERRAIN_DE[resultat.consigne] : rs.terrain] : null;
@@ -231,6 +254,14 @@ export function TourneeRunner({
           <span className="bg-terrain-ok transition-all" style={{ width: `${(faits / Math.max(1, passages.length)) * 100}%` }} />
           <span className="bg-terrain-stop transition-all" style={{ width: `${(rates / Math.max(1, passages.length)) * 100}%` }} />
         </div>
+        {dejaServis > 0 && (
+          <p className="mt-2 flex items-center gap-1.5 text-small text-brand-blue" data-testid="resume-deja-servis">
+            <CalendarCheck size={14} aria-hidden />
+            {dejaServis === 1
+              ? '1 foyer a déjà eu ses passages de la semaine : en bas de la liste.'
+              : `${dejaServis} foyers ont déjà eu leurs passages de la semaine : en bas de la liste.`}
+          </p>
+        )}
         {(!file.enLigne || file.enAttente.length > 0) && (
           <div
             role="status"
@@ -314,6 +345,11 @@ export function TourneeRunner({
                       </p>
                       <p className="truncate text-h2 font-bold">{resultat.client!.nom}</p>
                       {resultat.motif && <p className="text-body-sm font-medium">{resultat.motif}</p>}
+                      {resultat.semaine && (
+                        <p className="flex items-center gap-1.5 text-body-sm font-medium" data-testid="scan-semaine">
+                          <CalendarCheck size={14} aria-hidden /> {resultat.semaine}
+                        </p>
+                      )}
                       <p className="text-body-sm opacity-90">
                         {rs!.label} ·{' '}
                         {resultat.refuse
@@ -345,8 +381,18 @@ export function TourneeRunner({
           const bande = { ok: 'bg-terrain-ok', relance: 'bg-terrain-relance', stop: 'bg-terrain-stop', neutre: 'bg-border' }[TERRAIN_DE[consigne]];
           const bloque = blocage && consigne === 'ne_pas_servir';
           const motif = e.statut === 'prevue' && consigne !== 'servir' ? motifTerrain({ ...p.client, consigne_terrain: consigne }) : null;
+          const semaine = compteDuPassage(p, e.statut === 'realisee');
           return (
-            <li key={p.id} className={cn('card-soft overflow-hidden', e.statut !== 'prevue' && 'opacity-80')}>
+            <Fragment key={p.id}>
+            {p.id === premierDejaServi && (
+              <li className="px-1 pt-3" data-testid="titre-deja-servis">
+                <p className="flex items-center gap-1.5 text-body-sm font-semibold text-brand-blue">
+                  <CalendarCheck size={16} aria-hidden /> Déjà servis cette semaine ({dejaServis})
+                </p>
+                <p className="text-small text-muted-foreground">Fréquence convenue atteinte : un passage de plus seulement si c’est prévu avec l’abonné.</p>
+              </li>
+            )}
+            <li className={cn('card-soft overflow-hidden', e.statut !== 'prevue' && 'opacity-80', rang(p) === 1 && 'bg-brand-blue/5')}>
               <div className="flex items-stretch">
                 <span className={cn('w-1.5 shrink-0', bande)} aria-hidden />
                 <div className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-3 p-3.5">
@@ -365,6 +411,15 @@ export function TourneeRunner({
                       {bloque && e.statut === 'prevue' && <span className="chip-stop gap-1"><ShieldAlert size={12} /> Ne pas servir</span>}
                       {e.statut === 'realisee' && <span className="chip-ok"><Check size={12} /> Collecté</span>}
                       {e.statut === 'non_realisee' && <span className="chip-stop">Non fait{e.motif ? ` · ${e.motif}` : ''}</span>}
+                      {semaine && (
+                        <span
+                          className={cn('gap-1', semaine.atteint ? 'chip-info' : 'chip-neutre')}
+                          data-testid="compte-semaine"
+                          title="Passages faits du lundi au dimanche (heure de Yaoundé), face à la fréquence convenue"
+                        >
+                          <CalendarCheck size={12} aria-hidden /> {semaine.libelle}
+                        </span>
+                      )}
                       {enAttenteParPassage.has(p.id) && (
                         <span className="chip-relance gap-1" title="Gardé sur le téléphone : envoyé au retour du réseau">
                           <CloudOff size={12} /> En attente d’envoi
@@ -502,6 +557,7 @@ export function TourneeRunner({
                 </div>
               )}
             </li>
+            </Fragment>
           );
         })}
       </ul>

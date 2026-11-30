@@ -196,6 +196,11 @@ export interface Tournee {
   fin_at: string | null;
   notes: string | null;
   created_at: string;
+  /** Comment les clients ont été choisis : tous, zone, choix sur la carte (migration 20261130000032). */
+  perimetre?: string | null;
+  quartiers?: string[] | null;
+  /** Secteur tracé (choix sur la carte) : affichage seulement. */
+  contour?: GeoPolygon | null;
 }
 
 export interface Collecte {

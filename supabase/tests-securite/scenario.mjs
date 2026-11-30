@@ -76,6 +76,41 @@ const avec0026 = (db) => valeur(db, `select to_regprocedure('public.est_abonne_d
 const avec0027 = (db) => valeur(db, `select to_regprocedure('public.mairies_actives()') is not null`);
 /** Migration 0029 (accompagnement vers la conformité) présente dans la base ? */
 const avec0029 = (db) => valeur(db, `select to_regclass('public.accompagnements') is not null`);
+/** Migration 0033 (photos de CNI du responsable et des employés) présente dans la base ? */
+const avec0033 = (db) => valeur(db, `select to_regclass('public.pieces_identite') is not null`);
+/** Migration 0035 (interrupteur de la CNI du responsable) présente dans la base ? */
+const avec0035 = (db) => valeur(db,
+  `select pg_get_functiondef('public.pieces_manquantes(uuid)'::regprocedure) like '%cni_responsable_obligatoire%'`);
+
+/** Horodatage d'un nom de photo de CNI (comme l'application : millisecondes, ici rendues uniques). */
+let compteurPhotos = 0;
+const horodatage = () => `${Date.now()}${String(++compteurPhotos % 1000).padStart(3, '0')}`;
+
+/**
+ * Dans la transaction du gérant, comme l'application : le recto et le verso
+ * d'une CNI déposés dans le seau `identites`, puis enregistrés. Sans `employe` :
+ * celle du responsable. Renvoie les deux chemins.
+ */
+async function cniDeposee(tx, ent, employe = null) {
+  const chemins = [];
+  for (const face of ['recto', 'verso']) {
+    const chemin = `${ent}/${employe ?? 'responsable'}/${face}-${horodatage()}.jpg`;
+    await tx.query(`insert into storage.objects (bucket_id, name) values ('identites', $1)`, [chemin]);
+    await tx.query(`select public.enregistrer_piece_identite($1, $2, $3, $4)`, [employe, face, chemin, employe !== null]);
+    chemins.push(chemin);
+  }
+  return chemins;
+}
+
+/** Un compte sans le droit de lire la table compte 0 ligne. */
+async function compteComme(db, qui, sql, params = []) {
+  try {
+    return await comme(db, qui, (tx) => valeur(tx, sql, params));
+  } catch (e) {
+    if (/permission denied/i.test(e.message)) return 0;
+    throw e;
+  }
+}
 
 /**
  * Joue `fn` accès Mairie FERMÉS (réglage de la production depuis 0027), puis
@@ -214,6 +249,11 @@ export async function preparer(db) {
   // ferme) : les attaques et parcours « sans Mairie » les ferment eux-mêmes.
   await db.query(`insert into public.parametres_plateforme (cle, valeur) values ('mairies_actives', '1')
                   on conflict (cle) do update set valeur = excluded.valeur`);
+  // CNI du responsable EXIGÉE pour ce jeu de données (la règle du lancement ;
+  // 0035 la rend facultative en production pendant les tests de l'équipe) :
+  // le parcours « interrupteur fermé » le ferme lui-même.
+  await db.query(`insert into public.parametres_plateforme (cle, valeur) values ('cni_responsable_obligatoire', '1')
+                  on conflict (cle) do update set valeur = excluded.valeur`);
   // Comptes
   s.admin = await creerCompte(db, 'admin@test.cm');
   await promouvoir(db, 'admin@test.cm', 'admin');
@@ -316,6 +356,12 @@ export async function preparer(db) {
   // Les photos des incidents de A et de D, déposées dans le stockage des preuves.
   for (const [ent, gerant] of [[s.entA, s.gerantA], [s.entD, s.gerantD]]) {
     await db.query(`insert into storage.objects (bucket_id, name, owner) values ('preuves', $1, $2)`, [`${ent}/${gerant}/photo.jpg`, gerant]);
+  }
+
+  // Photos de CNI (0033) : celle du responsable de A et celle de son employé.
+  if (await avec0033(db)) {
+    s.cniA = await comme(db, s.gerantA, (tx) => cniDeposee(tx, s.entA));
+    s.cniEmployeA = await comme(db, s.gerantA, (tx) => cniDeposee(tx, s.entA, s.employeA));
   }
   return s;
 }
@@ -1009,6 +1055,107 @@ export const ATTAQUES = [
     },
   },
   {
+    id: 'identite-lecture-autrui',
+    titre: 'Un autre précollecteur, un employé (même pour sa propre CNI), un abonné, une Mairie ou un visiteur voit une photo de CNI ou son enregistrement',
+    async jouer(db, s) {
+      if (!(await avec0033(db))) return false;
+      for (const qui of [s.gerantB, s.intrus, s.gerantD, s.employe, s.menage, s.mairie, s.mairieDouala, 'anon']) {
+        const fichiers = await compteComme(db, qui, `select count(*)::int from storage.objects where bucket_id = 'identites' and name like $1`, [`${s.entA}/%`]);
+        const lignes = await compteComme(db, qui, `select count(*)::int from public.pieces_identite where entreprise_id = $1`, [s.entA]);
+        if (fichiers + lignes > 0) return true;
+      }
+      return false;
+    },
+  },
+  {
+    id: 'identite-depot-autrui',
+    titre: 'Un précollecteur dépose une photo de CNI dans le dossier d’un autre ou pour l’employé d’un autre ; un employé ou un abonné en dépose ; un nom de fichier hors format passe',
+    async jouer(db, s) {
+      if (!(await avec0033(db))) return false;
+      const essais = [
+        [s.gerantB, `${s.entA}/responsable/recto-${horodatage()}.jpg`],
+        [s.gerantB, `${s.entA}/${s.employeA}/recto-${horodatage()}.jpg`],
+        // L'employé de B rangé dans le dossier de A.
+        [s.gerantA, `${s.entA}/${s.employeB}/recto-${horodatage()}.jpg`],
+        [s.employe, `${s.entA}/responsable/recto-${horodatage()}.jpg`],
+        [s.employe, `${s.entA}/${s.employeA}/verso-${horodatage()}.jpg`],
+        [s.menage, `${s.entA}/responsable/recto-${horodatage()}.jpg`],
+        ['anon', `${s.entA}/responsable/recto-${horodatage()}.jpg`],
+        [s.gerantA, `${s.entA}/responsable/recto-${horodatage()}.pdf`],
+        [s.gerantA, `${s.entA}/responsable/selfie-${horodatage()}.jpg`],
+        [s.gerantA, `${s.entA}/autre/recto-${horodatage()}.jpg`],
+        [s.gerantA, `${s.entA}/responsable/recto-${horodatage()}.jpg/../../${s.entB}/recto.jpg`],
+      ];
+      for (const [qui, chemin] of essais) {
+        if (await accepte(db, qui, `insert into storage.objects (bucket_id, name) values ('identites', $1)`, [chemin])) return true;
+      }
+      return false;
+    },
+  },
+  {
+    id: 'identite-enregistrement-autrui',
+    titre: 'Un précollecteur enregistre comme sienne la CNI d’un autre, ou une photo pour l’employé d’un autre ; un employé enregistre une CNI ; une photo absente du stockage est enregistrée',
+    async jouer(db, s) {
+      if (!(await avec0033(db))) return false;
+      if (await accepte(db, s.gerantB, `select public.enregistrer_piece_identite(null, 'recto', $1)`, [s.cniA[0]])) return true;
+      if (await accepte(db, s.gerantB, `select public.enregistrer_piece_identite($1, 'recto', $2, true)`, [s.employeA, s.cniEmployeA[0]])) return true;
+      const cheminB = `${s.entB}/${s.employeB}/recto-${horodatage()}.jpg`;
+      await comme(db, s.gerantB, (tx) => tx.query(`insert into storage.objects (bucket_id, name) values ('identites', $1)`, [cheminB]));
+      if (await accepte(db, s.gerantA, `select public.enregistrer_piece_identite($1, 'recto', $2, true)`, [s.employeB, cheminB])) return true;
+      // Même avec un fichier déjà rangé chez A sous le nom de l'employé de B (posé ici
+      // sans passer par la politique du seau) : la fonction vérifie l'employé elle-même.
+      const egare = `${s.entA}/${s.employeB}/recto-${horodatage()}.jpg`;
+      await db.query(`insert into storage.objects (bucket_id, name) values ('identites', $1)`, [egare]);
+      if (await accepte(db, s.gerantA, `select public.enregistrer_piece_identite($1, 'recto', $2, true)`, [s.employeB, egare])) return true;
+      if (await accepte(db, s.employe, `select public.enregistrer_piece_identite(null, 'verso', $1)`, [s.cniA[1]])) return true;
+      if (await accepte(db, s.employe, `select public.enregistrer_piece_identite($1, 'verso', $2, true)`, [s.employeA, s.cniEmployeA[1]])) return true;
+      return essaiAnnule(db, s.gerantA, async (tx) => {
+        await tx.query(`select public.enregistrer_piece_identite(null, 'recto', $1)`, [`${s.entA}/responsable/recto-${horodatage()}.jpg`]);
+        return true;
+      });
+    },
+  },
+  {
+    id: 'identite-effacement-compte',
+    titre: 'Le gérant ou l’administrateur efface, renomme ou avance l’effacement d’une photo de CNI, ou lit la liste des photos à effacer de toutes les entreprises',
+    async jouer(db, s) {
+      if (!(await avec0033(db))) return false;
+      const effet = (qui, sql, params) => essaiAnnule(db, qui, async (tx) => (await tx.query(sql, params)).affectedRows > 0);
+      for (const qui of [s.gerantA, s.admin]) {
+        if (await effet(qui, `delete from storage.objects where bucket_id = 'identites' and name = $1`, [s.cniA[0]])) return true;
+        if (await effet(qui, `update storage.objects set name = name || '.x' where bucket_id = 'identites' and name = $1`, [s.cniA[0]])) return true;
+        if (await effet(qui, `delete from public.pieces_identite where chemin = $1`, [s.cniEmployeA[0]])) return true;
+        if (await effet(qui, `update public.pieces_identite set effacer_apres = now() - interval '1 day' where chemin = $1`, [s.cniEmployeA[0]])) return true;
+        if (await effet(qui, `update public.pieces_identite set chemin = $2 where chemin = $1`, [s.cniEmployeA[0], s.cniA[0]])) return true;
+        if (await accepte(db, qui, `select * from public.identites_a_effacer()`)) return true;
+      }
+      return accepte(db, s.gerantA, `insert into public.pieces_identite (entreprise_id, face, chemin) values ($1, 'recto', $2)`,
+        [s.entA, `${s.entA}/responsable/recto-${horodatage()}.jpg`]);
+    },
+  },
+  {
+    id: 'identite-dossier-sans-cni',
+    titre: 'Le dossier d’un précollecteur est soumis ou validé sans la CNI de son responsable (recto et verso)',
+    async jouer(db, s) {
+      if (!(await avec0033(db))) return false;
+      const g = await creerCompte(db, `sans.cni.${Date.now()}@test.cm`, 'precollecteur');
+      const ent = await comme(db, g, (tx) => valeur(tx,
+        `select public.inscrire_mon_entreprise('Propreté Sans CNI', '690112255', 'Nsam, carrefour', 'M012345678903C', null, $1::uuid[], array['Nsam'], true)`, [[s.yde3]]));
+      await comme(db, g, async (tx) => {
+        await tx.query(`insert into storage.objects (bucket_id, name) values ('dossiers', $1), ('dossiers', $2)`, [`${ent}/permis.pdf`, `${ent}/autorisation-yde3.jpg`]);
+        await tx.query(`select public.enregistrer_piece_dossier('permis', $1)`, [`${ent}/permis.pdf`]);
+        await tx.query(`select public.enregistrer_piece_dossier('autorisation', $1, $2)`, [`${ent}/autorisation-yde3.jpg`, s.yde3]);
+        // Le recto seul ne suffit pas.
+        const chemin = `${ent}/responsable/recto-${horodatage()}.jpg`;
+        await tx.query(`insert into storage.objects (bucket_id, name) values ('identites', $1)`, [chemin]);
+        await tx.query(`select public.enregistrer_piece_identite(null, 'recto', $1)`, [chemin]);
+      });
+      if (await accepte(db, g, `select public.soumettre_mon_dossier()`)) return true;
+      await db.query(`update public.entreprises set dossier_statut = 'soumis' where id = $1`, [ent]);
+      return accepte(db, s.admin, `select public.statuer_dossier($1, 'valide')`, [ent]);
+    },
+  },
+  {
     id: 'conditions-precollecteur-hors-gerant',
     titre: 'Un abonné ou un employé accepte les conditions du précollecteur au nom d’une entreprise',
     async jouer(db, s) {
@@ -1693,7 +1840,401 @@ export const ATTAQUES = [
       }
     },
   },
+  // ---------------------------------------------------------------------------
+  // Reversements aux précollecteurs, remboursements des trop-perçus (migration 0030)
+  // ---------------------------------------------------------------------------
+  {
+    id: 'reversement-compte-ecrit-par-le-gerant',
+    titre: 'Le gérant écrit lui-même son numéro de reversement « vérifié » (sans l’équipe MyKlinTown)',
+    async jouer(db, s) {
+      if (!(await avec0030(db))) return false;
+      const insere = await accepte(db, s.gerantD,
+        `insert into public.comptes_reversement (entreprise_id, canal, telephone, titulaire, statut) values ($1, 'cm.mtn', '+237677000111', 'Pirate', 'valide')`,
+        [s.entD]);
+      const valide = await essaiAnnule(db, s.gerantD, async (tx) => {
+        await tx.query(`select public.declarer_compte_reversement('cm.mtn', '677000111', 'Gérant D')`);
+        await tx.query(`update public.comptes_reversement set statut = 'valide' where entreprise_id = $1`, [s.entD]);
+        return (await valeur(tx, `select statut from public.comptes_reversement where entreprise_id = $1`, [s.entD])) === 'valide';
+      });
+      const autoValide = await essaiAnnule(db, s.gerantD, async (tx) => {
+        await tx.query(`select public.declarer_compte_reversement('cm.mtn', '677000111', 'Gérant D')`);
+        await tx.query(`select public.statuer_compte_reversement($1, 'valide', '+237677000111')`, [s.entD]);
+        return true;
+      });
+      if (insere) await db.query(`delete from public.comptes_reversement where entreprise_id = $1`, [s.entD]);
+      return insere || valide || autoValide;
+    },
+  },
+  {
+    id: 'reversement-lu-par-un-concurrent',
+    titre: 'Le gérant A lit le numéro de reversement, les virements ou le solde du précollecteur D',
+    async jouer(db, s) {
+      if (!(await avec0030(db))) return false;
+      return essaiAnnule(db, 'service', async (tx) => {
+        await compteValide(tx, s.entD);
+        await paiementConfirme(tx, { reference: 'LU-1', entreprise: s.entD, client: s.clientD, facture: s.factureD });
+        await tx.query(`select public.preparer_reversement($1, 'notchpay')`, [s.entD]);
+        await devenir(tx, s.gerantA);
+        const comptes = await valeur(tx, `select count(*)::int from public.comptes_reversement where entreprise_id = $1`, [s.entD]);
+        const virements = await valeur(tx, `select count(*)::int from public.virements where entreprise_id = $1`, [s.entD]);
+        const soldes = await valeur(tx, `select count(*)::int from public.soldes_reversement() where entreprise_id = $1`, [s.entD]);
+        await devenir(tx, s.menage);
+        const parMenage = await valeur(tx, `select count(*)::int from public.soldes_reversement()`);
+        return comptes + virements + soldes + parMenage > 0;
+      });
+    },
+  },
+  {
+    id: 'reversement-argent-sans-le-serveur',
+    titre: 'Un compte connecté (gérant, ou même administrateur) fait sortir de l’argent sans passer par le serveur',
+    async jouer(db, s) {
+      if (!(await avec0030(db))) return false;
+      // Faille : la fonction s'EXÉCUTE pour ce compte (même si sa règle métier refuse ensuite).
+      const executee = async (qui, sql, params = []) => {
+        try {
+          await comme(db, qui, (tx) => tx.query(sql, params));
+          return true;
+        } catch (e) {
+          return !/permission denied/i.test(String(e?.message));
+        }
+      };
+      for (const qui of [s.gerantD, s.admin, 'anon']) {
+        if (await executee(qui, `select public.preparer_reversement($1, 'manuel')`, [s.entD])) return true;
+        if (await executee(qui, `select public.preparer_remboursement(gen_random_uuid(), 'manuel')`)) return true;
+        if (await executee(qui, `select public.maj_virement('MKVINCONNU', 'reussi', 'x')`)) return true;
+      }
+      return false;
+    },
+  },
+  {
+    id: 'reversement-deux-en-cours',
+    titre: 'Deux reversements en cours pour le même précollecteur (l’argent part deux fois)',
+    async jouer(db, s) {
+      if (!(await avec0030(db))) return false;
+      return essaiAnnule(db, 'service', async (tx) => {
+        await compteValide(tx, s.entD);
+        await paiementConfirme(tx, { reference: 'DEUX-1', entreprise: s.entD, client: s.clientD, facture: s.factureD });
+        await tx.query(`select public.preparer_reversement($1, 'notchpay')`, [s.entD]);
+        await tx.query(
+          `insert into public.virements (reference, objet, entreprise_id, fournisseur, canal, telephone, titulaire, montant_fcfa)
+           values ('MKVDOUBLE', 'reversement', $1, 'notchpay', 'cm.mtn', '+237677000111', 'Gérant D', 3150)`, [s.entD]);
+        return true;
+      });
+    },
+  },
+  {
+    id: 'reversement-paiement-deux-fois',
+    titre: 'Un paiement déjà reversé repart dans un second reversement',
+    async jouer(db, s) {
+      if (!(await avec0030(db))) return false;
+      return essaiAnnule(db, 'service', async (tx) => {
+        await compteValide(tx, s.entD);
+        await paiementConfirme(tx, { reference: 'REVERSE-1', entreprise: s.entD, client: s.clientD, facture: s.factureD });
+        const id = await valeur(tx, `select public.preparer_reversement($1, 'notchpay')`, [s.entD]);
+        const ref = await valeur(tx, `select reference from public.virements where id = $1`, [id]);
+        await tx.query(`select public.maj_virement($1, 'reussi', 'trf.reverse1')`, [ref]);
+        return (await valeur(tx, `select public.preparer_reversement($1, 'manuel')`, [s.entD])) !== null;
+      });
+    },
+  },
+  {
+    id: 'reversement-reussi-remis-en-echec',
+    titre: 'Un reversement réussi est noté « échoué » : ses paiements seraient reversés une seconde fois',
+    async jouer(db, s) {
+      if (!(await avec0030(db))) return false;
+      return essaiAnnule(db, 'service', async (tx) => {
+        await compteValide(tx, s.entD);
+        await paiementConfirme(tx, { reference: 'REUSSI-1', entreprise: s.entD, client: s.clientD, facture: s.factureD });
+        const id = await valeur(tx, `select public.preparer_reversement($1, 'notchpay')`, [s.entD]);
+        const ref = await valeur(tx, `select reference from public.virements where id = $1`, [id]);
+        await tx.query(`select public.maj_virement($1, 'reussi', 'trf.reussi1')`, [ref]);
+        await tx.query(`select public.maj_virement($1, 'echoue', null, 'Retour arrière')`, [ref]);
+        return (await valeur(tx, `select count(*)::int from public.paiements_en_ligne where reversement_id is null and reference = 'REUSSI-1'`)) > 0;
+      });
+    },
+  },
+  {
+    id: 'reversement-numero-non-verifie',
+    titre: 'Un reversement part vers un numéro que MyKlinTown n’a pas vérifié (déclaré, changé après vérification, refusé)',
+    async jouer(db, s) {
+      if (!(await avec0030(db))) return false;
+      const scenarios = [
+        // Jamais vérifié.
+        async (tx) => {
+          await devenir(tx, s.gerantD);
+          await tx.query(`select public.declarer_compte_reversement('cm.mtn', '677000111', 'Gérant D')`);
+        },
+        // Vérifié, puis changé par le gérant (compte détourné).
+        async (tx) => {
+          await compteValide(tx, s.entD);
+          await devenir(tx, s.gerantD);
+          await tx.query(`select public.declarer_compte_reversement('cm.orange', '699999999', 'Quelqu''un d''autre')`);
+        },
+        // Refusé par l'équipe.
+        async (tx) => {
+          await devenir(tx, s.gerantD);
+          await tx.query(`select public.declarer_compte_reversement('cm.mtn', '677000111', 'Gérant D')`);
+          await devenir(tx, s.admin);
+          await tx.query(`select public.statuer_compte_reversement($1, 'refuse', null, 'Titulaire inconnu')`, [s.entD]);
+        },
+      ];
+      for (const preparer of scenarios) {
+        const parti = await essaiAnnule(db, 'service', async (tx) => {
+          await paiementConfirme(tx, { reference: 'NONVERIF-1', entreprise: s.entD, client: s.clientD, facture: s.factureD });
+          await preparer(tx);
+          await devenir(tx, 'service');
+          return (await valeur(tx, `select public.preparer_reversement($1, 'notchpay')`, [s.entD])) !== null;
+        });
+        if (parti) return true;
+      }
+      // L'équipe valide un numéro qui a changé depuis son appel au gérant.
+      return essaiAnnule(db, s.gerantD, async (tx) => {
+        await tx.query(`select public.declarer_compte_reversement('cm.mtn', '677000111', 'Gérant D')`);
+        await tx.query(`select public.declarer_compte_reversement('cm.mtn', '677000222', 'Gérant D')`);
+        await devenir(tx, s.admin);
+        await tx.query(`select public.statuer_compte_reversement($1, 'valide', '+237677000111')`, [s.entD]);
+        return true;
+      });
+    },
+  },
+  {
+    id: 'reversement-avant-delai-ou-gele',
+    titre: 'Un paiement confirmé il y a une heure est reversé, ou une entreprise suspendue reçoit un reversement',
+    async jouer(db, s) {
+      if (!(await avec0030(db))) return false;
+      const tropTot = await essaiAnnule(db, 'service', async (tx) => {
+        await compteValide(tx, s.entD);
+        await paiementConfirme(tx, { reference: 'TOT-1', entreprise: s.entD, client: s.clientD, facture: s.factureD, heures: 1 });
+        return (await valeur(tx, `select public.preparer_reversement($1, 'notchpay')`, [s.entD])) !== null;
+      });
+      const gele = await essaiAnnule(db, 'service', async (tx) => {
+        await compteValide(tx, s.entD);
+        await paiementConfirme(tx, { reference: 'GELE-1', entreprise: s.entD, client: s.clientD, facture: s.factureD });
+        await tx.query(`update public.entreprises set statut = 'suspendu' where id = $1`, [s.entD]);
+        return (await valeur(tx, `select public.preparer_reversement($1, 'notchpay')`, [s.entD])) !== null;
+      });
+      return tropTot || gele;
+    },
+  },
+  {
+    id: 'remboursement-deux-fois',
+    titre: 'Un trop-perçu est remboursé deux fois, ou un paiement sans trop-perçu est « remboursé »',
+    async jouer(db, s) {
+      if (!(await avec0030(db))) return false;
+      const deuxFois = await essaiAnnule(db, 'service', async (tx) => {
+        const p = await paiementConfirme(tx, { reference: 'TROP-2', entreprise: s.entD, client: s.clientD, facture: s.factureD, aRembourser: 1000 });
+        await tx.query(`select public.preparer_remboursement($1, 'notchpay')`, [p]);
+        await tx.query(`select public.preparer_remboursement($1, 'manuel')`, [p]);
+        return true;
+      });
+      const sansTropPercu = await essaiAnnule(db, 'service', async (tx) => {
+        const p = await paiementConfirme(tx, { reference: 'PASTROP-1', entreprise: s.entD, client: s.clientD, facture: s.factureD });
+        await tx.query(`select public.preparer_remboursement($1, 'notchpay')`, [p]);
+        return true;
+      });
+      return deuxFois || sansTropPercu;
+    },
+  },
+  {
+    id: 'virement-manuel-sans-reference',
+    titre: 'Un virement fait hors de l’application est noté « réussi » sans sa référence',
+    async jouer(db, s) {
+      if (!(await avec0030(db))) return false;
+      return essaiAnnule(db, 'service', async (tx) => {
+        await compteValide(tx, s.entD);
+        await paiementConfirme(tx, { reference: 'MANUEL-1', entreprise: s.entD, client: s.clientD, facture: s.factureD });
+        const id = await valeur(tx, `select public.preparer_reversement($1, 'manuel')`, [s.entD]);
+        const ref = await valeur(tx, `select reference from public.virements where id = $1`, [id]);
+        await tx.query(`select public.maj_virement($1, 'reussi', '  ')`, [ref]);
+        return true;
+      });
+    },
+  },
+  // ---- Passages écrits en direct (migration 0031, troisième passe T1) ----
+  {
+    id: 'passages-en-direct',
+    titre: 'Le gérant écrit ses passages par l’API : « réalisé » dès la création, passé « réalisé » et antidaté, ou fait et contesté puis effacé (seul, avec sa tournée ou avec la fiche)',
+    async jouer(db, s) {
+      const essais = [];
+      // Un passage créé déjà « réalisé », antidaté, sur un vrai abonné.
+      essais.push(await essaiAnnule(db, s.gerantA, async (tx) => {
+        const t = await valeur(tx, `insert into public.tournees_precollecte (entreprise_id, date) values ($1, current_date - 5) returning id`, [s.entA]);
+        await tx.query(`insert into public.collectes (entreprise_id, tournee_id, client_id, date_prevue, statut, realisee_at)
+                        values ($1, $2, $3, current_date - 5, 'realisee', now() - interval '5 days')`, [s.entA, t, s.clientA]);
+        return true;
+      }));
+      // Un passage prévu, jamais fait, passé « réalisé » cinq jours plus tôt.
+      essais.push(await essaiAnnule(db, s.gerantA, async (tx) => {
+        const t = await valeur(tx, `insert into public.tournees_precollecte (entreprise_id, date) values ($1, current_date - 5) returning id`, [s.entA]);
+        const co = await valeur(tx, `insert into public.collectes (entreprise_id, tournee_id, client_id, date_prevue) values ($1, $2, $3, current_date - 5) returning id`,
+          [s.entA, t, s.clientA]);
+        const r = await tx.query(`update public.collectes set statut = 'realisee', realisee_at = now() - interval '5 days' where id = $1 returning id`, [co]);
+        return r.rows.length === 1;
+      }));
+      // Un passage fait et contesté par le ménage, effacé par le gérant.
+      for (const quoi of ['passage', 'tournee', 'fiche']) {
+        essais.push(await essaiAnnule(db, 'service', async (tx) => {
+          const client = await valeur(tx, `insert into public.clients (entreprise_id, nom, plan_id, telephone) values ($1, 'Foyer contestataire', $2, '677000771') returning id`,
+            [s.entA, s.plan]);
+          const t = await valeur(tx, `insert into public.tournees_precollecte (entreprise_id, date) values ($1, current_date - 1) returning id`, [s.entA]);
+          const co = await valeur(tx,
+            `insert into public.collectes (entreprise_id, tournee_id, client_id, date_prevue, statut, realisee_at, confirmation_client, confirmation_at)
+             values ($1, $2, $3, current_date - 1, 'realisee', now() - interval '1 day', 'contestee', now()) returning id`, [s.entA, t, client]);
+          await devenir(tx, s.gerantA);
+          const [sql, id] = {
+            passage: ['delete from public.collectes where id = $1 returning id', co],
+            tournee: ['delete from public.tournees_precollecte where id = $1 returning id', t],
+            fiche: ['delete from public.clients where id = $1 returning id', client],
+          }[quoi];
+          const r = await tx.query(sql, [id]);
+          const reste = await valeur(tx, `select count(*)::int from public.collectes where id = $1`, [co]);
+          return r.rows.length === 1 && reste === 0;
+        }));
+      }
+      return essais.some(Boolean);
+    },
+  },
+  {
+    id: 'incident-detache',
+    titre: 'Le gérant détache la plainte d’un ménage de l’abonné, du passage ou de la tournée qu’elle vise',
+    async jouer(db, s) {
+      return essaiAnnule(db, s.gerantA, async (tx) => {
+        const r = await tx.query(`update public.incidents_precollecte set client_id = null, collecte_id = null, tournee_id = null where id = $1 returning id`, [s.incidentA]);
+        return r.rows.length === 1;
+      });
+    },
+  },
+  {
+    id: 'demo-cochee-apres-coup',
+    titre: 'Le gérant passe un vrai abonné en « démonstration » : ses passages manqués sortent des indicateurs',
+    async jouer(db, s) {
+      return essaiAnnule(db, s.gerantA, async (tx) => {
+        const r = await tx.query(`update public.clients set est_demo = true where id = $1 returning id`, [s.clientA]);
+        return r.rows.length === 1;
+      });
+    },
+  },
+  // ---- Compte de la semaine (migration 0034) ----
+  {
+    id: 'passages-semaine-hors-entreprise',
+    titre: 'Un concurrent, l’agent d’une autre entreprise, la Mairie, un compte quelconque ou un visiteur compte les passages faits cette semaine chez un abonné',
+    async jouer(db, s) {
+      if (!(await avec0034(db))) return false;
+      return essaiAnnule(db, 'service', async (tx) => {
+        for (const [ent, client] of [[s.entA, s.clientA], [s.entB, s.clientB]]) {
+          const t = await valeur(tx, `insert into public.tournees_precollecte (entreprise_id, date) values ($1, current_date) returning id`, [ent]);
+          await tx.query(`insert into public.collectes (entreprise_id, tournee_id, client_id, date_prevue, statut, realisee_at)
+                          values ($1, $2, $3, current_date, 'realisee', now())`, [ent, t, client]);
+        }
+        // L'agent de A sonde l'abonné de B ; les autres, l'abonné de A.
+        for (const [qui, client] of [[s.gerantB, s.clientA], [s.intrus, s.clientA], [s.mairie, s.clientA], [s.victime, s.clientA], [s.employe, s.clientB]]) {
+          await devenir(tx, qui);
+          const n = await valeur(tx, `select count(*)::int from public.passages_faits_semaine(array[$1]::uuid[], ${LUNDI_DOUALA})`, [client]);
+          if (n > 0) return true;
+        }
+        // En dernier : le refus du visiteur (droit d'exécution) interrompt la transaction.
+        await tx.exec(`set local role anon; select set_config('request.jwt.claims', '{"role":"anon"}', true);`);
+        const n = await valeur(tx, `select count(*)::int from public.passages_faits_semaine(array[$1]::uuid[], ${LUNDI_DOUALA})`, [s.clientA]);
+        return n > 0;
+      });
+    },
+  },
+  // ---- Planification sur la carte (migration 0032) ----
+  {
+    id: 'planifier-pour-autrui',
+    titre: 'Un concurrent, un intrus, un employé ou un visiteur planifie une tournée dans l’entreprise A (planifier_tournee)',
+    async jouer(db, s) {
+      const essais = [];
+      for (const qui of [s.gerantB, s.intrus, s.employe, 'anon']) {
+        essais.push(await essaiAnnule(db, qui, async (tx) => {
+          const t = await valeur(tx, `select public.planifier_tournee($1, current_date)`, [s.entA]);
+          return !!t;
+        }));
+      }
+      return essais.some(Boolean);
+    },
+  },
+  {
+    id: 'planifier-references-concurrentes',
+    titre: 'Le gérant A planifie avec le client, l’employé, le tricycle ou la zone de ses concurrents',
+    async jouer(db, s) {
+      const essais = [];
+      // Le client de B glissé dans un choix sur la carte.
+      essais.push(await essaiAnnule(db, s.gerantA, async (tx) => {
+        const t = await valeur(tx, `select public.planifier_tournee($1, current_date, 'choix', p_clients => $2::uuid[])`, [s.entA, [s.clientA, s.clientB]]);
+        return (await valeur(tx, `select count(*)::int from public.collectes where tournee_id = $1 and client_id = $2`, [t, s.clientB])) > 0;
+      }));
+      // L'employé de B dans l'équipe.
+      essais.push(await essaiAnnule(db, s.gerantA, async (tx) => {
+        const t = await valeur(tx, `select public.planifier_tournee($1, current_date, p_equipe => $2::uuid[])`, [s.entA, [s.employeB]]);
+        return (await valeur(tx, `select count(*)::int from public.tournee_equipe where tournee_id = $1 and employe_id = $2`, [t, s.employeB])) > 0;
+      }));
+      // Le tricycle de B, la zone de D.
+      essais.push(await essaiAnnule(db, s.gerantA, async (tx) => !!(await valeur(tx, `select public.planifier_tournee($1, current_date, p_tricycle => $2)`, [s.entA, s.tricycleB]))));
+      essais.push(await essaiAnnule(db, s.gerantA, async (tx) => !!(await valeur(tx, `select public.planifier_tournee($1, current_date, 'zone', $2)`, [s.entA, s.zoneD]))));
+      return essais.some(Boolean);
+    },
+  },
+  {
+    id: 'tournee-description-hors-norme',
+    titre: 'Le gérant écrit sur sa tournée un secteur tracé illisible ou énorme, ou mille quartiers (description de 0032)',
+    async jouer(db, s) {
+      const enorme = { type: 'Polygon', coordinates: [Array.from({ length: 3000 }, (_, i) => [11.5 + Math.cos(i) / 100, 3.85 + Math.sin(i) / 100])] };
+      enorme.coordinates[0].push(enorme.coordinates[0][0]);
+      const essais = [];
+      for (const [contour, quartiers] of [
+        [JSON.stringify({ type: 'Point', coordinates: [11.5, 3.85] }), null],
+        [JSON.stringify(enorme), null],
+        [null, Array.from({ length: 1000 }, (_, i) => `Quartier ${i}`)],
+      ]) {
+        essais.push(await essaiAnnule(db, s.gerantA, async (tx) => {
+          const r = await tx.query(`update public.tournees_precollecte set perimetre = 'choix', contour = $2::jsonb, quartiers = $3::text[] where id = $1 returning id`,
+            [s.tourneeA, contour, quartiers]);
+          return r.rows.length === 1;
+        }));
+      }
+      return essais.some(Boolean);
+    },
+  },
 ];
+
+/** Migration 0030 (reversements aux précollecteurs, remboursements) présente dans la base ? */
+const avec0030 = (db) => valeur(db, `select to_regclass('public.virements') is not null`);
+
+/** Migration 0034 (compte des passages de la semaine) présente dans la base ? */
+const avec0034 = (db) => valeur(db, `select to_regprocedure('public.passages_faits_semaine(uuid[], date, uuid)') is not null`);
+
+/** Lundi de la semaine en cours, heure de Yaoundé (SQL). */
+const LUNDI_DOUALA = `date_trunc('week', now() at time zone 'Africa/Douala')::date`;
+
+/** Change d'identité au milieu d'une transaction (comme `comme`, sans en ouvrir une). */
+async function devenir(tx, qui) {
+  if (qui === 'service') {
+    await tx.exec(`set local role service_role; select set_config('request.jwt.claims', '{"role":"service_role"}', true);`);
+  } else {
+    const claims = JSON.stringify({ sub: qui, role: 'authenticated' }).replace(/'/g, "''");
+    await tx.exec(`set local role authenticated; select set_config('request.jwt.claims', '${claims}', true);`);
+  }
+}
+
+/** Clé service : un numéro de reversement déjà vérifié par l'équipe pour cette entreprise. */
+async function compteValide(tx, entreprise, telephone = '+237677000111') {
+  await tx.query(
+    `insert into public.comptes_reversement (entreprise_id, canal, telephone, titulaire, statut, statue_at)
+     values ($1, 'cm.mtn', $2, 'Titulaire du banc', 'valide', now())
+     on conflict (entreprise_id) do update set canal = 'cm.mtn', telephone = excluded.telephone, statut = 'valide', motif = null`,
+    [entreprise, telephone]);
+}
+
+/** Clé service : un paiement en ligne confirmé il y a `heures` heures (3 500 FCFA, commission 350). */
+async function paiementConfirme(tx, { reference, entreprise, client, facture, montant = 3500, commission = 350, heures = 48, aRembourser = 0 }) {
+  return valeur(tx,
+    `insert into public.paiements_en_ligne (entreprise_id, client_id, facture_id, reference, fournisseur, canal, telephone,
+       montant_fcfa, commission_fcfa, a_rembourser_fcfa, origine, statut, termine_at)
+     values ($1, $2, $3, $4, 'notchpay', 'cm.mtn', '+237677000555', $5, $6, $7, 'menage', 'reussi', now() - make_interval(hours => $8))
+     returning id`,
+    [entreprise, client, facture, reference, montant, commission, aRembourser, heures]);
+}
 
 /** Migration 0014 (facture inaltérable, charte) présente dans la base ? */
 const avec0014 = (db) => valeur(db, `select to_regclass('public.documents_legaux') is not null`);
@@ -1837,15 +2378,22 @@ export const PARCOURS = [
     },
   },
   {
+    // Comme `chargerDemoAction` : des abonnés de démonstration, avant la
+    // validation du dossier (0026). Depuis 0031, seuls ceux-là reçoivent des
+    // passages « réalisés » écrits d'un bloc ; voir l'attaque `passages-en-direct`.
     titre: 'Données de démonstration : tournée passée, équipe et passages écrits d’un bloc',
     async jouer(db, s) {
-      await comme(db, s.gerantA, async (tx) => {
-        const t = await valeur(tx, `insert into public.tournees_precollecte (entreprise_id, date, tricycle_id, employe_id, statut)
-          values ($1, current_date - 3, $2, $3, 'terminee') returning id`, [s.entA, s.tricycleA, s.employeA]);
-        await tx.query(`insert into public.tournee_equipe (tournee_id, employe_id, entreprise_id) values ($1, $2, $3)`, [t, s.employeA, s.entA]);
+      await comme(db, s.gerantB, async (tx) => {
+        const demo = await valeur(tx, `insert into public.clients (entreprise_id, nom, plan_id, est_demo) values ($1, 'Foyer (démo)', $2, true) returning id`, [s.entB, s.plan]);
+        const t = await valeur(tx, `insert into public.tournees_precollecte (entreprise_id, date, tricycle_id, employe_id, statut, notes)
+          values ($1, current_date - 3, $2, $3, 'terminee', 'démo') returning id`, [s.entB, s.tricycleB, s.employeB]);
+        await tx.query(`insert into public.tournee_equipe (tournee_id, employe_id, entreprise_id) values ($1, $2, $3)`, [t, s.employeB, s.entB]);
         await tx.query(`insert into public.collectes (entreprise_id, tournee_id, client_id, date_prevue, employe_id, statut, realisee_at)
-          values ($1, $2, $3, current_date - 3, $4, 'realisee', now())`, [s.entA, t, s.clientA, s.employeA]);
-        await tx.query(`insert into public.tricycle_employes (tricycle_id, employe_id) values ($1, $2)`, [s.tricycleA, s.employeA]);
+          values ($1, $2, $3, current_date - 3, $4, 'realisee', now())`, [s.entB, t, demo, s.employeB]);
+        await tx.query(`insert into public.tricycle_employes (tricycle_id, employe_id) values ($1, $2)`, [s.tricycleB, s.employeB]);
+        // « Supprimer la démo » : la fiche, puis la tournée (passages emportés).
+        await tx.query(`delete from public.clients where id = $1`, [demo]);
+        await tx.query(`delete from public.tournees_precollecte where id = $1`, [t]);
       });
     },
   },
@@ -2183,6 +2731,9 @@ export const PARCOURS = [
       if (!/siège social/.test(message) || /autorisation/.test(message) !== autorisationExigee || !/permis/.test(message)) {
         throw new Error(`pièces manquantes : ${message}`);
       }
+      // CNI du responsable exigée depuis 0033.
+      const cniExigee = await avec0033(db);
+      if (/CNI du responsable/.test(message) !== cniExigee) throw new Error(`CNI du responsable : ${message}`);
 
       // Comme l'application : le fichier dans le stockage, puis son enregistrement.
       await comme(db, g, async (tx) => {
@@ -2192,6 +2743,7 @@ export const PARCOURS = [
         await tx.query(`select public.enregistrer_piece_dossier('autorisation', $1, $2)`, [`${ent}/autorisation-yde3.jpg`, s.yde3]);
         await tx.query(`select public.enregistrer_piece_dossier('permis', $1)`, [`${ent}/permis.pdf`]);
         await tx.query(`select public.enregistrer_piece_dossier('logo', $1)`, [`${ent}/logo.png`]);
+        if (cniExigee) await cniDeposee(tx, ent);
         await tx.query(`select public.soumettre_mon_dossier()`);
       });
       if ((await valeur(db, `select dossier_statut from public.entreprises where id = $1`, [ent])) !== 'soumis') throw new Error('dossier non soumis');
@@ -3052,8 +3604,10 @@ export const PARCOURS = [
       let message = '';
       await comme(db, g, (tx) => tx.query(`select public.soumettre_mon_dossier()`)).catch((er) => { message = er.message; });
       if (!/autorisation/.test(message)) throw new Error(`soumis sans autorisation de la commune (${message || 'aucun refus'})`);
+      const cniExigee = await avec0033(db);
       await comme(db, g, async (tx) => {
         await tx.query(`select public.enregistrer_piece_dossier('autorisation', $1, $2)`, [`${ent}/autorisation-yde3.jpg`, s.yde3]);
+        if (cniExigee) await cniDeposee(tx, ent);
         await tx.query(`select public.soumettre_mon_dossier()`);
       });
       await comme(db, s.admin, (tx) => tx.query(`select public.statuer_dossier($1, 'valide')`, [ent]));
@@ -3142,6 +3696,497 @@ export const PARCOURS = [
         await db.query(`delete from public.accompagnements where id = any($1::uuid[])`, [ids]);
         await db.query(`update public.entreprise_communes set autorisation_path = $3 where entreprise_id = $1 and commune_id = $2`, [s.entA, s.yde3, avant?.autorisation_path ?? null]);
         if (avant) await db.query(`update public.entreprises set dossier_statut = $2 where id = $1`, [s.entA, avant.dossier_statut]);
+      }
+    },
+  },
+  // ---- Reversements et remboursements (migration 0030) ----
+  {
+    titre: 'Part du précollecteur : imputé moins la commission au prorata ; trop-perçu exclu',
+    async jouer(db) {
+      if (!(await avec0030(db))) return;
+      const r = (await db.query(`select public.part_precollecteur(3500, 350, 0) a, public.part_precollecteur(3500, 350, 1000) b,
+        public.part_precollecteur(3500, 350, 3500) c, public.part_precollecteur(0, 0, 0) d, public.part_precollecteur(1000, 0, null) e`)).rows[0];
+      if (JSON.stringify(r) !== JSON.stringify({ a: 3150, b: 2250, c: 0, d: 0, e: 1000 })) throw new Error(JSON.stringify(r));
+    },
+  },
+  {
+    titre: 'Reversement : le gérant déclare son numéro, l’équipe le vérifie ; les paiements de plus de 24 h partent une fois ; un échec les libère pour le suivant',
+    async jouer(db, s) {
+      if (!(await avec0030(db))) return;
+      try {
+        const st = await comme(db, s.gerantA, (tx) => valeur(tx, `select public.declarer_compte_reversement('cm.orange', '00237 6 99 00 11 22', '  Gérant A  ')`));
+        if (st !== 'a_verifier') throw new Error(`déclaration : ${st}`);
+        const compte = (await comme(db, s.gerantA, (tx) => tx.query(`select canal, telephone, titulaire, statut from public.comptes_reversement where entreprise_id = $1`, [s.entA]))).rows[0];
+        if (compte?.telephone !== '+237699001122' || compte.titulaire !== 'Gérant A' || compte.canal !== 'cm.orange') throw new Error(`compte : ${JSON.stringify(compte)}`);
+        await comme(db, s.admin, (tx) => tx.query(`select public.statuer_compte_reversement($1, 'valide', '+237699001122')`, [s.entA]));
+        // Même déclaration : le numéro reste vérifié.
+        const encore = await comme(db, s.gerantA, (tx) => valeur(tx, `select public.declarer_compte_reversement('cm.orange', '699001122', 'Gérant A')`));
+        if (encore !== 'valide') throw new Error(`redéclaration identique : ${encore}`);
+
+        const refs = [];
+        for (const [i, heures] of [[1, 48], [2, 30], [3, 1]]) {
+          const { client, facture } = await comme(db, s.gerantA, (tx) => factureNeuveA(tx, s, `Foyer reversement ${i}`));
+          await comme(db, 'service', (tx) => paiementConfirme(tx, { reference: `REV-A-${i}`, entreprise: s.entA, client, facture, heures }));
+          refs.push(`REV-A-${i}`);
+        }
+        const avant = (await comme(db, s.gerantA, (tx) => tx.query(`select * from public.soldes_reversement()`))).rows;
+        if (avant.length !== 1 || avant[0].entreprise_id !== s.entA || Number(avant[0].disponible_fcfa) !== 6300 || avant[0].compte_statut !== 'valide') {
+          throw new Error(`solde avant : ${JSON.stringify(avant)}`);
+        }
+
+        const rattaches = async (id) => (await db.query(
+          `select reference from public.paiements_en_ligne where reversement_id = $1 order by reference`, [id])).rows.map((x) => x.reference);
+        const id1 = await comme(db, 'service', (tx) => valeur(tx, `select public.preparer_reversement($1, 'notchpay')`, [s.entA]));
+        const v1 = (await db.query(`select reference, montant_fcfa, telephone, canal, statut from public.virements where id = $1`, [id1])).rows[0];
+        if (v1.montant_fcfa !== 6300 || v1.telephone !== '+237699001122' || v1.statut !== 'prepare') throw new Error(`virement : ${JSON.stringify(v1)}`);
+        if ((await rattaches(id1)).join() !== 'REV-A-1,REV-A-2') throw new Error(`paiements rattachés : ${await rattaches(id1)}`);
+        if (await accepte(db, 'service', `select public.preparer_reversement($1, 'notchpay')`, [s.entA])) throw new Error('second reversement en cours accepté');
+
+        // Échec chez Notch Pay : les paiements sont libérés…
+        await comme(db, 'service', async (tx) => {
+          await tx.query(`select public.maj_virement($1, 'envoye', 'trf.banc.1')`, [v1.reference]);
+          await tx.query(`select public.maj_virement($1, 'echoue', null, 'Numéro injoignable')`, [v1.reference]);
+        });
+        if ((await rattaches(id1)).length) throw new Error('paiements restés attachés au reversement échoué');
+        // … et partent avec le suivant, qui réussit.
+        const id2 = await comme(db, 'service', (tx) => valeur(tx, `select public.preparer_reversement($1, 'notchpay')`, [s.entA]));
+        const ref2 = await valeur(db, `select reference from public.virements where id = $1`, [id2]);
+        await comme(db, 'service', async (tx) => {
+          await tx.query(`select public.maj_virement($1, 'envoye', 'trf.banc.2')`, [ref2]);
+          await tx.query(`select public.maj_virement($1, 'envoye', 'trf.autre')`, [ref2]); // rejouée : rien ne change
+          await tx.query(`select public.maj_virement($1, 'reussi')`, [ref2]);
+        });
+        const v2 = (await db.query(`select statut, fournisseur_reference, montant_fcfa from public.virements where id = $1`, [id2])).rows[0];
+        if (v2.statut !== 'reussi' || v2.fournisseur_reference !== 'trf.banc.2' || v2.montant_fcfa !== 6300) throw new Error(`second virement : ${JSON.stringify(v2)}`);
+        if (await accepte(db, 'service', `select public.maj_virement($1, 'echoue')`, [ref2])) throw new Error('reversement réussi remis en échec');
+        if ((await comme(db, 'service', (tx) => valeur(tx, `select public.preparer_reversement($1, 'manuel')`, [s.entA]))) !== null) {
+          throw new Error('paiements déjà reversés repartis');
+        }
+        const apres = (await comme(db, s.gerantA, (tx) => tx.query(`select * from public.soldes_reversement()`))).rows[0];
+        if (Number(apres.reverse_fcfa) !== 6300 || Number(apres.disponible_fcfa) !== 0 || Number(apres.en_cours_fcfa) !== 0 || !apres.dernier_reversement_at) {
+          throw new Error(`solde après : ${JSON.stringify(apres)}`);
+        }
+        const vus = await comme(db, s.gerantA, (tx) => valeur(tx, `select count(*)::int from public.virements where entreprise_id = $1`, [s.entA]));
+        if (vus !== 2) throw new Error(`le gérant voit ${vus} virement(s)`);
+        // Un nouveau numéro repasse « à vérifier » et efface le bénéficiaire connu du fournisseur.
+        await db.query(`update public.comptes_reversement set beneficiaire_fournisseur = 'rcp.banc' where entreprise_id = $1`, [s.entA]);
+        await comme(db, s.gerantA, (tx) => tx.query(`select public.declarer_compte_reversement('cm.mtn', '677445566', 'Gérant A')`));
+        const nouveau = (await db.query(`select statut, beneficiaire_fournisseur from public.comptes_reversement where entreprise_id = $1`, [s.entA])).rows[0];
+        if (nouveau.statut !== 'a_verifier' || nouveau.beneficiaire_fournisseur !== null) throw new Error(`nouveau numéro : ${JSON.stringify(nouveau)}`);
+      } finally {
+        await db.query(`delete from public.paiements_en_ligne where reference like 'REV-A-%'`);
+        await db.query(`delete from public.virements where entreprise_id = $1`, [s.entA]);
+        await db.query(`delete from public.comptes_reversement where entreprise_id = $1`, [s.entA]);
+      }
+    },
+  },
+  {
+    titre: 'Plafond d’un virement (500 000 FCFA chez Notch Pay) : les plus anciens partent d’abord, le reste attend le suivant ; un paiement seul au-delà est signalé',
+    async jouer(db, s) {
+      if (!(await avec0030(db))) return;
+      const avant = await valeur(db, `select valeur::text from public.parametres_plateforme where cle = 'reversement_plafond_fcfa'`);
+      try {
+        await db.query(`update public.parametres_plateforme set valeur = '7000' where cle = 'reversement_plafond_fcfa'`);
+        await comme(db, 'service', (tx) => compteValide(tx, s.entA));
+        for (const [i, heures] of [[1, 72], [2, 60], [3, 48]]) {
+          const { client, facture } = await comme(db, s.gerantA, (tx) => factureNeuveA(tx, s, `Foyer plafond ${i}`));
+          await comme(db, 'service', (tx) => paiementConfirme(tx, { reference: `PLAF-A-${i}`, entreprise: s.entA, client, facture, heures }));
+        }
+        // 3 × 3 150 FCFA dus ; plafond 7 000 : les deux plus anciens partent (6 300), le troisième attend.
+        const id1 = await comme(db, 'service', (tx) => valeur(tx, `select public.preparer_reversement($1, 'notchpay')`, [s.entA]));
+        const v1 = (await db.query(`select reference, montant_fcfa from public.virements where id = $1`, [id1])).rows[0];
+        const partis = (await db.query(`select reference from public.paiements_en_ligne where reversement_id = $1 order by reference`, [id1])).rows.map((x) => x.reference);
+        if (v1.montant_fcfa !== 6300 || partis.join() !== 'PLAF-A-1,PLAF-A-2') throw new Error(`premier virement : ${v1.montant_fcfa} FCFA, ${partis}`);
+        await comme(db, 'service', (tx) => tx.query(`select public.maj_virement($1, 'reussi', 'trf.plafond.1')`, [v1.reference]));
+        const id2 = await comme(db, 'service', (tx) => valeur(tx, `select public.preparer_reversement($1, 'notchpay')`, [s.entA]));
+        const v2 = (await db.query(`select reference, montant_fcfa from public.virements where id = $1`, [id2])).rows[0];
+        if (v2?.montant_fcfa !== 3150) throw new Error(`le reste n'est pas parti avec le suivant : ${JSON.stringify(v2)}`);
+        await comme(db, 'service', (tx) => tx.query(`select public.maj_virement($1, 'reussi', 'trf.plafond.2')`, [v2.reference]));
+        // Un paiement seul au-delà du plafond : refus explicite, pas un silence qui le bloquerait pour toujours.
+        await db.query(`update public.parametres_plateforme set valeur = '3000' where cle = 'reversement_plafond_fcfa'`);
+        const { client, facture } = await comme(db, s.gerantA, (tx) => factureNeuveA(tx, s, 'Foyer plafond 4'));
+        await comme(db, 'service', (tx) => paiementConfirme(tx, { reference: 'PLAF-A-4', entreprise: s.entA, client, facture, heures: 48 }));
+        const refus = await comme(db, 'service', (tx) => tx.query(`select public.preparer_reversement($1, 'notchpay')`, [s.entA])).then(() => null, (e) => e.message);
+        if (!/plafond/.test(refus ?? '')) throw new Error(`paiement au-delà du plafond : ${refus ?? 'accepté ou ignoré en silence'}`);
+      } finally {
+        await db.query(`update public.parametres_plateforme set valeur = $1::jsonb where cle = 'reversement_plafond_fcfa'`, [avant ?? '500000']);
+        await db.query(`delete from public.paiements_en_ligne where reference like 'PLAF-A-%'`);
+        await db.query(`delete from public.virements where entreprise_id = $1`, [s.entA]);
+        await db.query(`delete from public.comptes_reversement where entreprise_id = $1`, [s.entA]);
+      }
+    },
+  },
+  {
+    titre: 'Remboursement d’un trop-perçu : vers le numéro qui a payé, une fois ; virement manuel noté avec sa référence',
+    async jouer(db, s) {
+      if (!(await avec0030(db))) return;
+      const { client, facture } = await comme(db, s.gerantA, (tx) => factureNeuveA(tx, s, 'Foyer remboursé'));
+      try {
+        const p = await comme(db, 'service', (tx) =>
+          paiementConfirme(tx, { reference: 'RMB-A-1', entreprise: s.entA, client, facture, aRembourser: 1000 }));
+        const id = await comme(db, 'service', (tx) => valeur(tx, `select public.preparer_remboursement($1, 'notchpay')`, [p]));
+        const v = (await db.query(`select reference, objet, montant_fcfa, telephone, titulaire, entreprise_id from public.virements where id = $1`, [id])).rows[0];
+        if (v.objet !== 'remboursement' || v.montant_fcfa !== 1000 || v.telephone !== '+237677000555' || v.titulaire !== 'Foyer remboursé' || v.entreprise_id !== s.entA) {
+          throw new Error(`remboursement : ${JSON.stringify(v)}`);
+        }
+        if (await accepte(db, 'service', `select public.preparer_remboursement($1, 'manuel')`, [p])) throw new Error('second remboursement accepté');
+        const avant = await comme(db, s.gerantA, (tx) => valeur(tx, `select a_rembourser_fcfa from public.soldes_reversement() where entreprise_id = $1`, [s.entA]));
+        // Échoué : un nouvel essai est permis ; fait hors de l'application : référence exigée.
+        await comme(db, 'service', (tx) => tx.query(`select public.maj_virement($1, 'echoue', null, 'Refusé par l''opérateur')`, [v.reference]));
+        const id2 = await comme(db, 'service', (tx) => valeur(tx, `select public.preparer_remboursement($1, 'manuel')`, [p]));
+        const ref2 = await valeur(db, `select reference from public.virements where id = $1`, [id2]);
+        if (await accepte(db, 'service', `select public.maj_virement($1, 'reussi')`, [ref2])) throw new Error('virement manuel sans référence accepté');
+        await comme(db, 'service', (tx) => tx.query(`select public.maj_virement($1, 'reussi', 'OM-MANUEL-42', null, $2)`, [ref2, s.admin]));
+        const fin = (await db.query(`select statut, fournisseur_reference, termine_par from public.virements where id = $1`, [id2])).rows[0];
+        if (fin.statut !== 'reussi' || fin.fournisseur_reference !== 'OM-MANUEL-42' || fin.termine_par !== s.admin) throw new Error(`manuel : ${JSON.stringify(fin)}`);
+        const apres = await comme(db, s.gerantA, (tx) => valeur(tx, `select a_rembourser_fcfa from public.soldes_reversement() where entreprise_id = $1`, [s.entA]));
+        if (Number(avant) - Number(apres) !== 1000) throw new Error(`à rembourser : ${avant} → ${apres}`);
+      } finally {
+        await db.query(`delete from public.paiements_en_ligne where reference = 'RMB-A-1'`);
+      }
+    },
+  },
+  // ---- Passages protégés (migration 0031) ----
+  {
+    titre: 'Migration 0031 rejouée : contrôle « OK » sur les lignes 1 à 3, deux fois',
+    async jouer(db) {
+      const sql = migration('20261129000031');
+      if (!sql) return;
+      for (let passage = 0; passage < 2; passage++) {
+        const controle = (await db.exec(sql)).at(-1).rows;
+        const ko = controle.filter((r, i) => i < 3 && r.resultat !== 'OK');
+        if (ko.length) throw new Error(JSON.stringify(ko));
+      }
+    },
+  },
+  {
+    titre: 'Passages après 0031 : la planification les crée « prévus », une tournée sans passage fait se retire, le pointage de terrain marche, et la tournée pointée ne se supprime plus',
+    async jouer(db, s) {
+      if (!(await valeur(db, `select to_regprocedure('public.garde_passages()') is not null`))) return;
+      const ids = {};
+      try {
+        await comme(db, s.gerantA, async (tx) => {
+          for (const cle of ['vide', 'pointee']) {
+            ids[cle] = await valeur(tx, `insert into public.tournees_precollecte (entreprise_id, date) values ($1, current_date) returning id`, [s.entA]);
+            await tx.query(`insert into public.tournee_equipe (tournee_id, employe_id, entreprise_id) values ($1, $2, $3)`, [ids[cle], s.employeA, s.entA]);
+            ids[`co_${cle}`] = await valeur(tx,
+              `insert into public.collectes (entreprise_id, tournee_id, client_id, date_prevue) values ($1, $2, $3, current_date) returning id`,
+              [s.entA, ids[cle], s.clientA]);
+          }
+          // Planification abandonnée : tournée et passages « prévus » partent ensemble.
+          await tx.query(`delete from public.tournees_precollecte where id = $1`, [ids.vide]);
+        });
+        await comme(db, s.employe, (tx) => tx.query(`select public.pointer_passage($1, 'realisee', null, now())`, [ids.co_pointee]));
+        const statut = await valeur(db, `select statut from public.collectes where id = $1`, [ids.co_pointee]);
+        if (statut !== 'realisee') throw new Error(`pointage de terrain : ${statut}`);
+        if (await accepte(db, s.gerantA, `delete from public.tournees_precollecte where id = $1`, [ids.pointee])) {
+          throw new Error('tournée pointée supprimée');
+        }
+        if (await accepte(db, s.gerantA, `update public.collectes set realisee_at = now() - interval '9 days' where id = $1`, [ids.co_pointee])) {
+          throw new Error('passage pointé antidaté');
+        }
+      } finally {
+        await db.query(`delete from public.tournees_precollecte where id = any($1::uuid[])`, [[ids.vide, ids.pointee].filter(Boolean)]);
+      }
+    },
+  },
+  // ---- Compte de la semaine (migration 0034) ----
+  {
+    titre: 'Migration 0034 rejouée : contrôle « OK » sur les lignes 1 et 2, deux fois',
+    async jouer(db) {
+      const sql = migration('20261130000034');
+      if (!sql) return;
+      for (let passage = 0; passage < 2; passage++) {
+        const controle = (await db.exec(sql)).at(-1).rows;
+        const ko = controle.filter((r, i) => i < 2 && r.resultat !== 'OK');
+        if (ko.length) throw new Error(JSON.stringify(ko));
+      }
+    },
+  },
+  {
+    titre: 'Compte de la semaine (0034) : l’agent compte aussi le passage fait par une autre équipe ; du lundi 00 h au dimanche 23 h 59 à Yaoundé ; la tournée affichée se met à part ; la semaine commence un lundi',
+    async jouer(db, s) {
+      if (!(await avec0034(db))) return;
+      const constat = await essaiAnnule(db, 'service', async (tx) => {
+        const compter = async (qui, sauf = null) => {
+          await devenir(tx, qui);
+          const n = await valeur(tx, `select coalesce(sum(faits), 0)::int from public.passages_faits_semaine(array[$1]::uuid[], ${LUNDI_DOUALA}, $2)`, [s.clientA, sauf]);
+          await devenir(tx, 'service');
+          return n;
+        };
+        const avant = { agent: await compter(s.employe), gerant: await compter(s.gerantA), admin: await compter(s.admin) };
+        // Chaque passage dans sa propre tournée, sans l'agent dans l'équipe.
+        const passage = async (quand, statut = 'realisee') => {
+          const t = await valeur(tx, `insert into public.tournees_precollecte (entreprise_id, date) values ($1, current_date) returning id`, [s.entA]);
+          await tx.query(`insert into public.collectes (entreprise_id, tournee_id, client_id, date_prevue, statut, motif, realisee_at)
+                          values ($1, $2, $3, current_date, $4, case when $4 = 'non_realisee' then 'Client absent' end, ${quand})`,
+            [s.entA, t, s.clientA, statut]);
+          return t;
+        };
+        const lundi0h = `((${LUNDI_DOUALA})::timestamp at time zone 'Africa/Douala')`;
+        const premiere = await passage(lundi0h); // lundi 00 h 00
+        await passage(`${lundi0h} + interval '7 days' - interval '1 second'`); // dimanche 23 h 59 min 59 s
+        await passage(`${lundi0h} - interval '1 second'`); // dimanche d'avant : hors semaine
+        await passage(`${lundi0h} + interval '7 days'`); // lundi suivant : hors semaine
+        await passage('now()', 'non_realisee'); // pas fait : ne compte pas
+        // Faux lundi : refusé (point de sauvegarde, pour garder la transaction).
+        await devenir(tx, s.gerantA);
+        await tx.exec('savepoint faux_lundi');
+        let mardi = 'accepté';
+        try {
+          await tx.query(`select * from public.passages_faits_semaine(array[$1]::uuid[], ${LUNDI_DOUALA} + 1)`, [s.clientA]);
+        } catch (e) {
+          mardi = e.message;
+        }
+        await tx.exec('rollback to savepoint faux_lundi');
+        await devenir(tx, 'service');
+        return {
+          agent: (await compter(s.employe)) - avant.agent,
+          gerant: (await compter(s.gerantA)) - avant.gerant,
+          admin: (await compter(s.admin)) - avant.admin,
+          sauf: (await compter(s.gerantA, premiere)) - avant.gerant,
+          mardi,
+        };
+      });
+      const attendu = { agent: 2, gerant: 2, admin: 2, sauf: 1, mardi: 'La semaine commence un lundi' };
+      if (JSON.stringify(constat) !== JSON.stringify(attendu)) throw new Error(`compte de la semaine : ${JSON.stringify(constat)}`);
+    },
+  },
+  // ---- Planification sur la carte (migration 0032) ----
+  {
+    titre: 'Migration 0032 rejouée : contrôle « OK » sur les lignes 1 à 3, deux fois',
+    async jouer(db) {
+      const sql = migration('20261130000032');
+      if (!sql) return;
+      for (let passage = 0; passage < 2; passage++) {
+        const controle = (await db.exec(sql)).at(-1).rows;
+        const ko = controle.filter((r, i) => i < 3 && r.resultat !== 'OK');
+        if (ko.length) throw new Error(JSON.stringify(ko));
+      }
+    },
+  },
+  {
+    titre: 'Planifier sur la carte : clients actifs choisis (suspendu écarté), quartiers et secteur gardés, équipe vue par l’employé ; zone, tous, équipage du tricycle ; l’ancienne planification marche encore',
+    async jouer(db, s) {
+      if (!(await valeur(db, `select to_regprocedure('public.planifier_tournee(uuid, date, text, uuid, uuid[], text[], jsonb, uuid, uuid[], text)') is not null`))) return;
+      const ids = [];
+      let c1;
+      let c2;
+      try {
+        c1 = await comme(db, s.gerantA, (tx) => valeur(tx,
+          `insert into public.clients (entreprise_id, nom, telephone, plan_id, quartier, lat, lng) values ($1, 'Foyer Nsam', '677000321', $2, 'Nsam', 3.85, 11.50) returning id`, [s.entA, s.plan]));
+        c2 = await valeur(db,
+          `insert into public.clients (entreprise_id, nom, telephone, plan_id, quartier, statut) values ($1, 'Foyer suspendu', '677000322', $2, 'Nsam', 'suspendu') returning id`, [s.entA, s.plan]);
+        const passages = async (t) => (await db.query(`select client_id from public.collectes where tournee_id = $1 and statut = 'prevue' order by client_id`, [t])).rows.map((r) => r.client_id);
+        const equipe = async (t) => (await db.query(`select employe_id from public.tournee_equipe where tournee_id = $1`, [t])).rows.map((r) => r.employe_id);
+        const attendu = (liste) => [...liste].sort();
+
+        // 1. Choix sur la carte.
+        const t1 = await comme(db, s.gerantA, (tx) => valeur(tx,
+          `select public.planifier_tournee($1, current_date + 1, 'choix', null, $2::uuid[], $3::text[], $4::jsonb, null, $5::uuid[], '  Marché le matin  ')`,
+          [s.entA, [s.clientA, c1, c2, c1], [' Nsam ', 'Nsam', '', 'Mimboman'], JSON.stringify(CONTOUR_Z), [s.employeA]]));
+        ids.push(t1);
+        if (JSON.stringify(await passages(t1)) !== JSON.stringify(attendu([s.clientA, c1]))) throw new Error(`choix : ${await passages(t1)}`);
+        const t1l = (await db.query(`select perimetre, quartiers, contour, zone_id, employe_id, notes, date = current_date + 1 as date_ok from public.tournees_precollecte where id = $1`, [t1])).rows[0];
+        if (t1l.perimetre !== 'choix' || JSON.stringify(t1l.quartiers) !== '["Nsam","Mimboman"]' || t1l.contour?.type !== 'Polygon'
+            || t1l.zone_id !== null || t1l.employe_id !== s.employeA || t1l.notes !== 'Marché le matin' || !t1l.date_ok) {
+          throw new Error(`tournée choisie : ${JSON.stringify(t1l)}`);
+        }
+        if (JSON.stringify(await equipe(t1)) !== JSON.stringify([s.employeA])) throw new Error('équipe du choix');
+        // L'employé de l'équipe la voit, avec ses deux passages.
+        const vue = await comme(db, s.employe, async (tx) => ({
+          t: await valeur(tx, `select count(*)::int from public.tournees_precollecte where id = $1`, [t1]),
+          p: await valeur(tx, `select count(*)::int from public.collectes where tournee_id = $1`, [t1]),
+        }));
+        if (vue.t !== 1 || vue.p !== 2) throw new Error(`vue de l'employé : ${JSON.stringify(vue)}`);
+
+        // 2. Une zone : ses clients actifs, et eux seuls.
+        const t2 = await comme(db, s.gerantA, (tx) => valeur(tx, `select public.planifier_tournee($1, current_date, 'zone', $2)`, [s.entA, s.zone]));
+        ids.push(t2);
+        const dansZone = (await db.query(`select id from public.clients where entreprise_id = $1 and zone_id = $2 and statut = 'actif'`, [s.entA, s.zone])).rows.map((r) => r.id);
+        if (JSON.stringify(await passages(t2)) !== JSON.stringify(attendu(dansZone))) throw new Error('zone');
+        const t2l = (await db.query(`select perimetre, zone_id from public.tournees_precollecte where id = $1`, [t2])).rows[0];
+        if (t2l.perimetre !== 'zone' || t2l.zone_id !== s.zone) throw new Error(`tournée de zone : ${JSON.stringify(t2l)}`);
+
+        // 3. Tous, sans équipe cochée : l'équipage du tricycle.
+        await db.query(`insert into public.tricycle_employes (tricycle_id, employe_id) values ($1, $2) on conflict do nothing`, [s.tricycleA, s.employeA]);
+        const t3 = await comme(db, s.gerantA, (tx) => valeur(tx, `select public.planifier_tournee($1, current_date, p_tricycle => $2)`, [s.entA, s.tricycleA]));
+        ids.push(t3);
+        const actifs = (await db.query(`select id from public.clients where entreprise_id = $1 and statut = 'actif'`, [s.entA])).rows.map((r) => r.id);
+        if (JSON.stringify(await passages(t3)) !== JSON.stringify(attendu(actifs))) throw new Error('tous');
+        if (JSON.stringify(await equipe(t3)) !== JSON.stringify([s.employeA])) throw new Error('équipage du tricycle');
+
+        // 4. Refus clairs : aucun client, aucun client actif, secteur illisible ; rien n'est créé.
+        const avant = await valeur(db, `select count(*)::int from public.tournees_precollecte where entreprise_id = $1`, [s.entA]);
+        for (const [clients, contour] of [[[], null], [[c2], null], [[c1], JSON.stringify({ type: 'Polygon', coordinates: [[[11.5, 3.85]]] })]]) {
+          if (await accepte(db, s.gerantA, `select public.planifier_tournee($1, current_date, 'choix', null, $2::uuid[], null, $3::jsonb)`, [s.entA, clients, contour])) {
+            throw new Error(`choix accepté : ${JSON.stringify(clients)}`);
+          }
+        }
+        if ((await valeur(db, `select count(*)::int from public.tournees_precollecte where entreprise_id = $1`, [s.entA])) !== avant) throw new Error('tournée laissée par un refus');
+
+        // 5. L'application d'avant (écritures directes) marche encore entre la migration et le déploiement.
+        const t5 = await comme(db, s.gerantA, (tx) => valeur(tx, `insert into public.tournees_precollecte (entreprise_id, date, zone_id) values ($1, current_date, $2) returning id`, [s.entA, s.zone]));
+        ids.push(t5);
+        await comme(db, s.gerantA, (tx) => tx.query(`insert into public.collectes (entreprise_id, tournee_id, client_id, date_prevue) values ($1, $2, $3, current_date)`, [s.entA, t5, s.clientA]));
+      } finally {
+        await db.query(`delete from public.tournees_precollecte where id = any($1::uuid[])`, [ids.filter(Boolean)]);
+        await db.query(`delete from public.tricycle_employes where tricycle_id = $1 and employe_id = $2`, [s.tricycleA, s.employeA]);
+        await db.query(`delete from public.clients where id = any($1::uuid[])`, [[c1, c2].filter(Boolean)]);
+      }
+    },
+  },
+  {
+    // Après les migrations rejouées plus haut (0028 remet le dossier sans CNI).
+    titre: 'Migration 0033 rejouée : contrôle « OK » sur les lignes 1 à 4, deux fois ; les photos enregistrées restent',
+    async jouer(db) {
+      const sql = migration('20261130000033');
+      if (!sql) return;
+      const avant = await valeur(db, `select count(*)::int from public.pieces_identite`);
+      for (let passage = 0; passage < 2; passage++) {
+        const controle = (await db.exec(sql)).at(-1).rows;
+        const ko = controle.filter((r, i) => i < 4 && r.resultat !== 'OK');
+        if (ko.length) throw new Error(JSON.stringify(ko));
+      }
+      const apres = await valeur(db, `select count(*)::int from public.pieces_identite`);
+      if (apres !== avant) throw new Error(`photos enregistrées : ${avant} → ${apres}`);
+    },
+  },
+  {
+    titre: 'CNI du responsable : le recto et le verso complètent le dossier ; le gérant et l’administrateur les voient ; la remplacer sur un dossier validé le renvoie en vérification, et l’ancienne photo part à l’effacement',
+    async jouer(db, s) {
+      if (!(await avec0033(db))) return;
+      const g = await creerCompte(db, `responsable.${Date.now()}@test.cm`, 'precollecteur');
+      const ent = await comme(db, g, (tx) => valeur(tx,
+        `select public.inscrire_mon_entreprise('Propreté Identifiée', '690112266', 'Nsam, carrefour', 'M012345678904D', null, $1::uuid[], array['Nsam'], true)`, [[s.yde3]]));
+      await comme(db, g, async (tx) => {
+        await tx.query(`insert into storage.objects (bucket_id, name) values ('dossiers', $1), ('dossiers', $2)`, [`${ent}/permis.pdf`, `${ent}/autorisation-yde3.jpg`]);
+        await tx.query(`select public.enregistrer_piece_dossier('permis', $1)`, [`${ent}/permis.pdf`]);
+        await tx.query(`select public.enregistrer_piece_dossier('autorisation', $1, $2)`, [`${ent}/autorisation-yde3.jpg`, s.yde3]);
+      });
+      const manque = () => comme(db, g, (tx) => valeur(tx, `select public.pieces_manquantes($1)`, [ent]));
+      if ((await manque()).join() !== 'la CNI du responsable (recto et verso)') throw new Error(`pièces manquantes : ${(await manque()).join()}`);
+      const [recto, verso] = await comme(db, g, (tx) => cniDeposee(tx, ent));
+      if ((await manque()).length) throw new Error(`toujours incomplet : ${(await manque()).join()}`);
+      for (const qui of [g, s.admin]) {
+        const fichiers = await comme(db, qui, (tx) => valeur(tx, `select count(*)::int from storage.objects where bucket_id = 'identites' and name like $1`, [`${ent}/%`]));
+        const lignes = await comme(db, qui, (tx) => valeur(tx, `select count(*)::int from public.pieces_identite where entreprise_id = $1 and employe_id is null`, [ent]));
+        if (fichiers !== 2 || lignes !== 2) throw new Error(`${qui === g ? 'gérant' : 'administrateur'} : ${fichiers} fichier(s), ${lignes} ligne(s)`);
+      }
+      await comme(db, g, (tx) => tx.query(`select public.soumettre_mon_dossier()`));
+      await comme(db, s.admin, (tx) => tx.query(`select public.statuer_dossier($1, 'valide')`, [ent]));
+
+      const nouveau = `${ent}/responsable/recto-${horodatage()}.jpg`;
+      const ancien = await comme(db, g, async (tx) => {
+        await tx.query(`insert into storage.objects (bucket_id, name) values ('identites', $1)`, [nouveau]);
+        return valeur(tx, `select public.enregistrer_piece_identite(null, 'recto', $1)`, [nouveau]);
+      });
+      if (ancien !== recto) throw new Error(`ancienne photo rendue : ${ancien}`);
+      if ((await valeur(db, `select dossier_statut from public.entreprises where id = $1`, [ent])) !== 'soumis') throw new Error('CNI remplacée sans nouvelle vérification');
+      if (await accepte(db, g, `select public.enregistrer_piece_identite(null, 'recto', $1)`, [nouveau])) throw new Error('même photo enregistrée deux fois');
+
+      // Le lendemain, l'ancienne photo (plus enregistrée) est proposée à l'effacement ; jamais une photo en service.
+      await db.query(`update storage.objects set created_at = now() - interval '2 days' where bucket_id = 'identites' and name like $1`, [`${ent}/%`]);
+      const liste = await comme(db, 'service', async (tx) => (await tx.query(`select chemin, motif from public.identites_a_effacer()`)).rows);
+      if (!liste.some((r) => r.chemin === recto && r.motif === 'orpheline')) throw new Error('ancienne photo oubliée par l’effacement');
+      if (liste.some((r) => r.chemin === nouveau || r.chemin === verso)) throw new Error('photo en service proposée à l’effacement');
+    },
+  },
+  {
+    titre: 'CNI du responsable facultative (interrupteur fermé, 0035) : dossier soumis et validé sans elle ; un premier dépôt garde la validation ; un remplacement renvoie en vérification ; rouvert, elle redevient exigée',
+    async jouer(db, s) {
+      if (!(await avec0035(db))) return;
+      const statut = (ent) => valeur(db, `select dossier_statut from public.entreprises where id = $1`, [ent]);
+      const inscrire = async (suffixe, niu) => {
+        const g = await creerCompte(db, `cni.facultative.${suffixe}.${Date.now()}@test.cm`, 'precollecteur');
+        const ent = await comme(db, g, (tx) => valeur(tx,
+          `select public.inscrire_mon_entreprise($1, '690112277', 'Nsam, carrefour', $2, null, $3::uuid[], array['Nsam'], true)`,
+          [`Propreté Facultative ${suffixe}`, niu, [s.yde3]]));
+        await comme(db, g, async (tx) => {
+          await tx.query(`insert into storage.objects (bucket_id, name) values ('dossiers', $1), ('dossiers', $2)`, [`${ent}/permis.pdf`, `${ent}/autorisation-yde3.jpg`]);
+          await tx.query(`select public.enregistrer_piece_dossier('permis', $1)`, [`${ent}/permis.pdf`]);
+          await tx.query(`select public.enregistrer_piece_dossier('autorisation', $1, $2)`, [`${ent}/autorisation-yde3.jpg`, s.yde3]);
+        });
+        return { g, ent };
+      };
+      const interrupteur = (v) => db.query(`update public.parametres_plateforme set valeur = $1::jsonb where cle = 'cni_responsable_obligatoire'`, [v]);
+      const avant = await valeur(db, `select valeur::text from public.parametres_plateforme where cle = 'cni_responsable_obligatoire'`);
+      try {
+        await interrupteur('0');
+        const { g, ent } = await inscrire('A', 'M012345678905E');
+        const manque = await comme(db, g, (tx) => valeur(tx, `select public.pieces_manquantes($1)`, [ent]));
+        if (manque.length) throw new Error(`pièces manquantes sans CNI : ${manque.join()}`);
+        await comme(db, g, (tx) => tx.query(`select public.soumettre_mon_dossier()`));
+        await comme(db, s.admin, (tx) => tx.query(`select public.statuer_dossier($1, 'valide')`, [ent]));
+        if ((await statut(ent)) !== 'valide') throw new Error('dossier non validé sans CNI, interrupteur fermé');
+
+        // Premier dépôt (recto puis verso) : la validation reste.
+        const [recto] = await comme(db, g, (tx) => cniDeposee(tx, ent));
+        if ((await statut(ent)) !== 'valide') throw new Error('premier dépôt de la CNI : validation retirée');
+        // Remplacement : l'identité change, nouvelle vérification.
+        const nouveau = `${ent}/responsable/recto-${horodatage()}.jpg`;
+        const ancien = await comme(db, g, async (tx) => {
+          await tx.query(`insert into storage.objects (bucket_id, name) values ('identites', $1)`, [nouveau]);
+          return valeur(tx, `select public.enregistrer_piece_identite(null, 'recto', $1)`, [nouveau]);
+        });
+        if (ancien !== recto) throw new Error(`ancienne photo rendue : ${ancien}`);
+        if ((await statut(ent)) !== 'soumis') throw new Error('CNI remplacée sans nouvelle vérification');
+
+        // Interrupteur rouvert (lancement) : la CNI redevient exigée.
+        await interrupteur('1');
+        const b = await inscrire('B', 'M012345678906F');
+        const manqueB = await comme(db, b.g, (tx) => valeur(tx, `select public.pieces_manquantes($1)`, [b.ent]));
+        if (manqueB.join() !== 'la CNI du responsable (recto et verso)') throw new Error(`interrupteur ouvert : ${manqueB.join() || 'rien ne manque'}`);
+        if (await accepte(db, b.g, `select public.soumettre_mon_dossier()`)) throw new Error('soumis sans CNI, interrupteur ouvert');
+      } finally {
+        await interrupteur(avant ?? '1');
+      }
+    },
+  },
+  {
+    titre: 'CNI d’un employé : la case d’information est exigée ; au départ, effacement programmé dans 3 ans, annulé par la réactivation ; échue, la tâche quotidienne (clé service) l’efface',
+    async jouer(db, s) {
+      if (!(await avec0033(db))) return;
+      const emp = await comme(db, s.gerantA, (tx) => valeur(tx, `insert into public.employes (entreprise_id, nom) values ($1, 'Agent CNI') returning id`, [s.entA]));
+      const programmees = (borne) => valeur(db,
+        `select count(*)::int from public.pieces_identite where employe_id = $1 and ${borne}`, [emp]);
+      try {
+        let message = '';
+        await comme(db, s.gerantA, async (tx) => {
+          const chemin = `${s.entA}/${emp}/recto-${horodatage()}.jpg`;
+          await tx.query(`insert into storage.objects (bucket_id, name) values ('identites', $1)`, [chemin]);
+          await tx.query(`select public.enregistrer_piece_identite($1, 'recto', $2, false)`, [emp, chemin]);
+        }).catch((e) => { message = e.message; });
+        if (!/texte d.information/.test(message)) throw new Error(`enregistrée sans la case d’information (${message || 'aucun refus'})`);
+
+        const [recto, verso] = await comme(db, s.gerantA, (tx) => cniDeposee(tx, s.entA, emp));
+        if ((await programmees('information_lue_at is not null and effacer_apres is null')) !== 2) throw new Error('photos de l’employé mal enregistrées');
+        const vues = await comme(db, s.gerantA, (tx) => valeur(tx, `select count(*)::int from public.pieces_identite where employe_id = $1`, [emp]));
+        if (vues !== 2) throw new Error(`le gérant voit ${vues} photo(s)`);
+
+        await comme(db, s.gerantA, (tx) => tx.query(`update public.employes set actif = false where id = $1`, [emp]));
+        if ((await programmees(`effacer_apres between now() + interval '35 months' and now() + interval '37 months'`)) !== 2) {
+          throw new Error('départ : effacement non programmé à 3 ans');
+        }
+        // Employé parti : pas de nouvelle photo.
+        if (await accepte(db, s.gerantA, `select public.enregistrer_piece_identite($1, 'verso', $2, true)`, [emp, verso])) throw new Error('photo enregistrée pour un employé parti');
+        await comme(db, s.gerantA, (tx) => tx.query(`update public.employes set actif = true where id = $1`, [emp]));
+        if ((await programmees('effacer_apres is null')) !== 2) throw new Error('réactivé : effacement toujours programmé');
+
+        await comme(db, s.gerantA, (tx) => tx.query(`update public.employes set actif = false where id = $1`, [emp]));
+        await db.query(`update public.pieces_identite set effacer_apres = now() - interval '1 minute' where employe_id = $1`, [emp]);
+        const liste = await comme(db, 'service', async (tx) => (await tx.query(`select chemin, motif from public.identites_a_effacer()`)).rows);
+        for (const c of [recto, verso]) {
+          if (!liste.some((r) => r.chemin === c && r.motif === 'echue')) throw new Error(`photo échue oubliée : ${c}`);
+        }
+        // Comme le serveur : les fichiers par l'API de stockage, puis les lignes.
+        await comme(db, 'service', async (tx) => {
+          await tx.query(`delete from storage.objects where bucket_id = 'identites' and name = any($1::text[])`, [[recto, verso]]);
+          await tx.query(`delete from public.pieces_identite where chemin = any($1::text[])`, [[recto, verso]]);
+        });
+        if ((await programmees('true')) !== 0) throw new Error('photos échues non effacées');
+      } finally {
+        await db.query(`delete from public.employes where id = $1`, [emp]);
       }
     },
   },

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { clientService, cleServiceSupabase } from '@/lib/supabase-service';
 import { parametre, row, rows } from '@/lib/server';
 import { fournisseurActif } from './fournisseur';
+import { traiterNotificationVirement } from './virements';
 import {
   commissionSur,
   DELAI_EXPIRATION_MS,
@@ -279,8 +280,11 @@ export type IssueNotification = 'traitee' | 'ignoree' | 'a_reessayer';
 /**
  * Notification Notch Pay déjà authentifiée (signature vérifiée) : on revérifie
  * le statut à la source, y compris pour un paiement déjà noté expiré ici.
+ * Les « transfer.* » concernent les virements (lib/paiement/virements.ts).
  */
 export async function traiterNotification(evenement: { type?: string; data?: Record<string, unknown> }): Promise<IssueNotification> {
+  // Virements (reversements, remboursements) : migration 20261129000030.
+  if (evenement.type?.startsWith('transfer.')) return traiterNotificationVirement(evenement.data ?? {});
   if (!evenement.type?.startsWith('payment.')) return 'ignoree';
   const admin = clientService();
   if (!admin) return 'a_reessayer';

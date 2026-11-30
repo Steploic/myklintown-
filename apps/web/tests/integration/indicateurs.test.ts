@@ -15,6 +15,7 @@ import {
   COMMUNE_TEST,
   compte,
   mairie,
+  passagesFaitsDeTest,
   plans,
   precollecteur,
   type Compte,
@@ -98,10 +99,10 @@ describe('tableau des indicateurs', () => {
     const [mensuel] = await plans(A.sb);
     const c = await A.sb.from('clients').insert({ entreprise_id: A.entrepriseId, nom: 'Indicateur 1', plan_id: mensuel!.id }).select('id').single();
     const t = await A.sb.from('tournees_precollecte').insert({ entreprise_id: A.entrepriseId, date: aujourdhui(), statut: 'terminee' }).select('id').single();
-    const co = await A.sb
-      .from('collectes')
-      .insert({ entreprise_id: A.entrepriseId, tournee_id: t.data!.id, client_id: c.data!.id, date_prevue: aujourdhui(), statut: 'realisee' });
-    expect(co.error).toBeNull();
+    // Préparé par la clé de test : le gérant ne déclare plus un passage en direct (migration 0031).
+    await passagesFaitsDeTest([
+      { entreprise_id: A.entrepriseId, tournee_id: t.data!.id, client_id: c.data!.id, date_prevue: aujourdhui(), statut: 'realisee', realisee_at: new Date().toISOString() },
+    ]);
 
     const apres = ((await M.sb.rpc('indicateurs_pilote', { p_perimetre: perimetreMairie })).data as TableauIndicateurs).semaine_en_cours!;
     expect(apres.taux_execution.num).toBe(avant!.taux_execution.num + 1);

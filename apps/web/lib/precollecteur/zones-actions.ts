@@ -14,7 +14,6 @@ import type { ActionState } from '@/lib/types';
  */
 
 function rafraichir() {
-  revalidatePath('/precollecteur/zones');
   revalidatePath('/precollecteur/carte');
   revalidatePath('/precollecteur/tournees');
   revalidatePath('/precollecteur/clients', 'layout');

@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { lireErreur } from '@/lib/erreur-flash';
 import {
   AlertTriangle,
   CalendarCheck,
@@ -27,8 +28,8 @@ import { BandeauCharte } from '@/components/client/bandeau-charte';
 import { getMonAbonnement } from '@/lib/client/context';
 import { getCurrentProfile } from '@/lib/get-profile';
 import { rows } from '@/lib/server';
-import { ajouterJours, dateFr, fcfa, isoJour, statutAbonnement, telInternational, telLisible } from '@/lib/format';
 import type { Collecte } from '@/lib/types';
+import { ajouterJours, dateFr, fcfa, isoJour, statutAbonnement, telInternational, telLisible } from '@/lib/format';
 
 export const metadata = { title: 'Mon abonnement' };
 
@@ -44,7 +45,8 @@ export default async function CitoyenAccueil({
 }: {
   searchParams: Promise<{ devis?: string; erreur?: string; rattache?: string }>;
 }) {
-  const { devis: reponse, erreur, rattache } = await searchParams;
+  const { devis: reponse, erreur: idErreur, rattache } = await searchParams;
+  const erreur = await lireErreur(idErreur);
   const { supabase, client, entreprise, demande: enAttente, devis } = await getMonAbonnement();
   const profile = await getCurrentProfile();
   const prenom = profile?.nom?.split(' ')[0] ?? '';
@@ -110,6 +112,15 @@ export default async function CitoyenAccueil({
             <SubmitButton variant="outline" pendingLabel="Retrait…">Retirer ma demande</SubmitButton>
           </ActionForm>
         </div>
+        {/* Retour de l'équipe (29/11/2026) : pendant la liste d'attente, les devis
+            ne partent pas ; un précollecteur peut déjà inscrire le ménage lui-même. */}
+        {!proposes.length && (
+          <RetrouverAbonnement titre="Vous connaissez déjà un précollecteur ?">
+            Il peut vous inscrire tout de suite comme client, sans attendre les devis : il vous donne votre code
+            client (il commence par « MKT- »). Saisissez-le avec le téléphone que vous lui avez donné : votre
+            abonnement, vos factures et vos passages s’affichent ici, et votre demande de devis est retirée.
+          </RetrouverAbonnement>
+        )}
       </PortalShell>
     );
   }
@@ -131,26 +142,10 @@ export default async function CitoyenAccueil({
             <Sparkles size={16} /> Demander un devis
           </Link>
         </section>
-        <section className="card-soft mt-6 p-5 sm:p-6">
-          <h2 className="flex items-center gap-2">
-            <QrCode size={20} className="text-brand-green" /> Déjà servi par un précollecteur ?
-          </h2>
-          <p className="mt-1 text-body-sm text-muted-foreground">
-            Saisissez le code de l’étiquette collée à votre portail (il commence par « MKT- ») et le téléphone que
-            vous lui avez donné : votre compte retrouve votre abonnement, vos factures et vos passages.
-          </p>
-          <ActionForm action={rattacherCompteAction} className="mt-4 grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
-            <div>
-              <label className="field-label" htmlFor="r-code">Code client</label>
-              <input id="r-code" name="code" required placeholder="MKT-XXXXXXXX" autoCapitalize="characters" className="field num uppercase" />
-            </div>
-            <div>
-              <label className="field-label" htmlFor="r-tel">Téléphone</label>
-              <input id="r-tel" name="telephone" type="tel" required placeholder="6 XX XX XX XX" className="field" />
-            </div>
-            <SubmitButton pendingLabel="Vérification…">Retrouver mon abonnement</SubmitButton>
-          </ActionForm>
-        </section>
+        <RetrouverAbonnement titre="Déjà servi par un précollecteur ?">
+          Saisissez le code de l’étiquette collée à votre portail (il commence par « MKT- ») et le téléphone que
+          vous lui avez donné : votre compte retrouve votre abonnement, vos factures et vos passages.
+        </RetrouverAbonnement>
         <div className="mt-6 grid gap-4 md:grid-cols-3">
           {[
             { icon: CalendarCheck, t: 'Passages suivis', d: 'Vous voyez quand le précollecteur est passé, et vous confirmez.' },
@@ -287,5 +282,28 @@ export default async function CitoyenAccueil({
         </div>
       </div>
     </PortalShell>
+  );
+}
+
+/** Rattacher son compte à la fiche créée par son précollecteur : code client (MKT-…) + téléphone. */
+function RetrouverAbonnement({ titre, children }: { titre: string; children: React.ReactNode }) {
+  return (
+    <section className="card-soft mt-6 p-5 sm:p-6">
+      <h2 className="flex items-center gap-2">
+        <QrCode size={20} className="text-brand-green" /> {titre}
+      </h2>
+      <p className="mt-1 text-body-sm text-muted-foreground">{children}</p>
+      <ActionForm action={rattacherCompteAction} className="mt-4 grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
+        <div>
+          <label className="field-label" htmlFor="r-code">Code client</label>
+          <input id="r-code" name="code" required placeholder="MKT-XXXXXXXX" autoCapitalize="characters" className="field num uppercase" />
+        </div>
+        <div>
+          <label className="field-label" htmlFor="r-tel">Téléphone</label>
+          <input id="r-tel" name="telephone" type="tel" required placeholder="6 XX XX XX XX" className="field" />
+        </div>
+        <SubmitButton pendingLabel="Vérification…">Retrouver mon abonnement</SubmitButton>
+      </ActionForm>
+    </section>
   );
 }

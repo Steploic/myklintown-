@@ -1,10 +1,10 @@
 import Link from 'next/link';
-import { CalendarPlus, Route } from 'lucide-react';
+import { Route } from 'lucide-react';
 import { PrecoShell } from '@/components/precollecteur/shell';
 import { EmptyState, PageHeader, Section } from '@/components/ui/blocks';
-import { ActionForm, SubmitButton } from '@/components/ui/action-form';
+import { PlanifierTournee } from '@/components/tournees/planifier-tournee';
 import { requireEntreprise } from '@/lib/precollecteur/context';
-import { planifierTourneeAction } from '@/lib/precollecteur/actions';
+import { libellePerimetre } from '@/lib/tournees-carte';
 import { rows, toutesLesLignes } from '@/lib/server';
 import { dateFr, isoJour, pct, STATUT_TOURNEE } from '@/lib/format';
 import { EtatHorsLigne } from '@/components/hors-ligne/etat-hors-ligne';
@@ -53,56 +53,12 @@ export default async function TourneesPage() {
       />
 
       <div className="grid gap-6 lg:grid-cols-[22rem_1fr]">
-        <Section titre="Planifier une tournée">
-          <ActionForm action={planifierTourneeAction} className="space-y-4">
-            <div>
-              <label className="field-label" htmlFor="date">Date</label>
-              <input id="date" name="date" type="date" defaultValue={auj} className="field" required />
-            </div>
-            <div>
-              <label className="field-label" htmlFor="zone_id">Zone</label>
-              <select id="zone_id" name="zone_id" className="field" defaultValue="">
-                <option value="">Tous mes clients actifs</option>
-                {zones.map((z) => (
-                  <option key={z.id} value={z.id}>{z.nom}</option>
-                ))}
-              </select>
-              <p className="field-hint">Les passages prévus sont créés pour chaque client actif concerné.</p>
-            </div>
-            <div>
-              <label className="field-label" htmlFor="tricycle_id">Tricycle</label>
-              <select id="tricycle_id" name="tricycle_id" className="field" defaultValue="">
-                <option value="">—</option>
-                {tricycles.filter((t) => t.statut === 'actif').map((t) => (
-                  <option key={t.id} value={t.id}>{t.nom}</option>
-                ))}
-              </select>
-            </div>
-            <fieldset>
-              <legend className="field-label">Équipe</legend>
-              {employes.length === 0 ? (
-                <p className="field-hint">Ajoutez vos employés dans « Flotte & équipe ».</p>
-              ) : (
-                <div className="space-y-1.5">
-                  {employes.map((e) => (
-                    <label key={e.id} className="flex items-center gap-2 text-body-sm">
-                      <input type="checkbox" name="equipe" value={e.id} className="h-4 w-4 accent-brand-green" />
-                      {e.nom}
-                      {e.user_id && <span className="text-small text-muted-foreground">· a son compte</span>}
-                    </label>
-                  ))}
-                </div>
-              )}
-              <p className="field-hint">
-                Chauffeur, ramasseur… Ils voient la tournée dans leur espace employé et partagent scans et passages. Personne
-                de coché : l’équipage du tricycle choisi.
-              </p>
-            </fieldset>
-            <SubmitButton className="w-full" pendingLabel="Planification…">
-              <CalendarPlus size={16} /> Planifier
-            </SubmitButton>
-          </ActionForm>
-        </Section>
+        <PlanifierTournee
+          auj={auj}
+          zones={zones}
+          tricycles={tricycles.filter((t) => t.statut === 'actif').map((t) => ({ id: t.id, nom: t.nom }))}
+          employes={employes.map((e) => ({ id: e.id, nom: e.nom, a_son_compte: !!e.user_id }))}
+        />
 
         <Section titre="Historique des tournées" flush>
           {tournees.length === 0 ? (
@@ -123,7 +79,7 @@ export default async function TourneesPage() {
                           {t.date === auj && <span className="chip-info ml-2">Aujourd’hui</span>}
                         </p>
                         <p className="truncate text-small text-muted-foreground">
-                          {[t.zone_id ? nomZ.get(t.zone_id) : 'Tous clients', equipes.filter((q) => q.tournee_id === t.id).map((q) => nomE.get(q.employe_id)).filter(Boolean).join(', ') || (t.employe_id && nomE.get(t.employe_id)), t.tricycle_id && nomT.get(t.tricycle_id)].filter(Boolean).join(' · ')}
+                          {[libellePerimetre(t, t.zone_id ? nomZ.get(t.zone_id) : null), equipes.filter((q) => q.tournee_id === t.id).map((q) => nomE.get(q.employe_id)).filter(Boolean).join(', ') || (t.employe_id && nomE.get(t.employe_id)), t.tricycle_id && nomT.get(t.tricycle_id)].filter(Boolean).join(' · ')}
                         </p>
                       </div>
                       <div className="flex items-center gap-3">

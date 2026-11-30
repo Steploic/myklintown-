@@ -54,6 +54,8 @@ const nextConfig = {
       { source: '/enterprise/:path*', destination: '/', permanent: false },
       // Plus de grille commune (retours du 08/11/2026) : le tarif se fixe par devis.
       { source: '/precollecteur/grille', destination: '/precollecteur/demandes', permanent: false },
+      // « Mes zones » est un onglet de « Carte & zones » depuis le 30/11/2026.
+      { source: '/precollecteur/zones', destination: '/precollecteur/carte?vue=zones', permanent: false },
     ];
   },
 };

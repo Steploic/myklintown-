@@ -1,4 +1,7 @@
-import { Bike, KeyRound, MessageCircle, Plus, UserCheck, UserRound, X } from 'lucide-react';
+import { Bike, IdCard, KeyRound, MessageCircle, Plus, UserCheck, UserRound, X } from 'lucide-react';
+import { CniPersonne } from '@/components/precollecteur/cni-personne';
+import { etatCni, facesParPersonne, LIBELLES_CNI, texteInformationEmploye, type PieceIdentite } from '@/lib/identite';
+import { lireErreur } from '@/lib/erreur-flash';
 import { PrecoShell } from '@/components/precollecteur/shell';
 import { EmptyState, PageHeader, Section } from '@/components/ui/blocks';
 import { ActionForm, SubmitButton } from '@/components/ui/action-form';
@@ -15,8 +18,8 @@ import {
   statutTricycleAction,
 } from '@/lib/precollecteur/actions';
 import { origineDemande, rows, toutesLesLignes } from '@/lib/server';
-import { ajouterJours, dateFr, isoJour, telInternational, telLisible } from '@/lib/format';
 import type { Employe, Tricycle } from '@/lib/types';
+import { ajouterJours, dateFr, isoJour, telInternational, telLisible } from '@/lib/format';
 
 export const metadata = { title: 'Flotte & équipe' };
 
@@ -33,11 +36,12 @@ const STATUTS_TRICYCLE: Record<string, { label: string; chip: string }> = {
 };
 
 export default async function FlottePage({ searchParams }: { searchParams: Promise<{ invite?: string; erreur?: string }> }) {
-  const { invite, erreur } = await searchParams;
+  const { invite, erreur: idErreur } = await searchParams;
+  const erreur = await lireErreur(idErreur);
   const { supabase, entreprise } = await requireEntreprise();
   const il30 = ajouterJours(isoJour(), -30);
   const origine = await origineDemande();
-  const [tr, em, af, co, to, inv] = await Promise.all([
+  const [tr, em, af, co, to, inv, cni] = await Promise.all([
     supabase.from('tricycles').select('*').eq('entreprise_id', entreprise.id).order('nom'),
     supabase.from('employes').select('*').eq('entreprise_id', entreprise.id).order('nom'),
     supabase.from('tricycle_employes').select('tricycle_id, employe_id'),
@@ -49,7 +53,16 @@ export default async function FlottePage({ searchParams }: { searchParams: Promi
       .eq('entreprise_id', entreprise.id)
       .is('utilisee_at', null)
       .gt('expire_at', new Date().toISOString()),
+    // CNI des employés (migration 20261130000033) : demandée, jamais bloquante.
+    supabase
+      .from('pieces_identite')
+      .select('id, employe_id, face, created_at, effacer_apres')
+      .eq('entreprise_id', entreprise.id)
+      .not('employe_id', 'is', null),
   ]);
+  const piecesCni = rows<PieceIdentite>(cni.data);
+  const cniParEmploye = facesParPersonne(piecesCni);
+  const effacementCni = new Map(piecesCni.filter((p) => p.effacer_apres).map((p) => [p.employe_id!, p.effacer_apres!]));
   const invitations = new Map(rows<{ employe_id: string; code: string; expire_at: string }>(inv.data).map((i) => [i.employe_id, i]));
   const tricycles = rows<Tricycle>(tr.data);
   const employes = rows<Employe>(em.data);
@@ -173,6 +186,9 @@ export default async function FlottePage({ searchParams }: { searchParams: Promi
                 const message = lien
                   ? `Bonjour ${e.nom.split(' ')[0]}, voici votre accès à l’espace employé de ${entreprise.nom} sur MyKlinTown : ${lien} (code ${invitation!.code}, valable jusqu’au ${dateFr(invitation!.expire_at)}).`
                   : '';
+                const facesCni = cniParEmploye.get(e.id);
+                const etiquetteCni = LIBELLES_CNI[etatCni([...(facesCni?.keys() ?? [])])];
+                const effacement = effacementCni.get(e.id);
                 return (
                   <li key={e.id} id={`employe-${e.id}`} className={`space-y-2 px-5 py-3 ${invite === e.id ? 'bg-brand-green/5' : ''}`}>
                     <div className="flex flex-wrap items-center justify-between gap-3">
@@ -181,8 +197,12 @@ export default async function FlottePage({ searchParams }: { searchParams: Promi
                         <p className="text-small text-muted-foreground">
                           {FONCTIONS[e.fonction] ?? e.fonction} · {telLisible(e.telephone)} · <strong className="num text-brand-ink">{faits}</strong>/{siens.length} passages (30 j)
                         </p>
-                        {e.user_id && (
-                          <p className="mt-1"><span className="chip-ok"><UserCheck size={12} /> Compte relié</span></p>
+                        <p className="mt-1 flex flex-wrap gap-1.5">
+                          {e.user_id && <span className="chip-ok"><UserCheck size={12} /> Compte relié</span>}
+                          <span className={etiquetteCni.chip}><IdCard size={12} /> {etiquetteCni.label}</span>
+                        </p>
+                        {!e.actif && effacement && (
+                          <p className="mt-1 text-small text-muted-foreground">CNI effacée le {dateFr(effacement)}, sauf réactivation.</p>
                         )}
                       </div>
                       <div className="flex flex-wrap items-center gap-1">
@@ -224,6 +244,21 @@ export default async function FlottePage({ searchParams }: { searchParams: Promi
                         </a>
                       </div>
                     )}
+                    <Volet
+                      classeTitre="flex cursor-pointer list-none items-center gap-1.5 text-small font-semibold text-brand-blue"
+                      titre={<><IdCard size={14} /> {facesCni?.size === 2 ? 'Pièce d’identité' : 'Photographier sa CNI'}</>}
+                    >
+                      <div className="pt-2">
+                        <CniPersonne
+                          entrepriseId={entreprise.id}
+                          employeId={e.id}
+                          nom={e.nom}
+                          actif={e.actif}
+                          texteInformation={texteInformationEmploye(entreprise.nom)}
+                          faces={{ recto: facesCni?.get('recto'), verso: facesCni?.get('verso') }}
+                        />
+                      </div>
+                    </Volet>
                   </li>
                 );
               })}

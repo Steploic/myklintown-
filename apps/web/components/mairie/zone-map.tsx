@@ -48,6 +48,7 @@ export default function ZoneMap({
   points,
   onPoint,
   hauteur = 560,
+  reperes = [],
 }: {
   zones: ZoneCarte[];
   /** Zones des autres communes : contour seul, ni sélection ni cadrage. */
@@ -58,6 +59,8 @@ export default function ZoneMap({
   points?: [number, number][];
   onPoint?: (p: [number, number]) => void;
   hauteur?: number;
+  /** Abonnés en petits repères, sans clic : en dessin, le toucher pose un sommet. */
+  reperes?: { id: string; nom: string; lat: number; lng: number }[];
 }) {
   return (
     <div style={{ height: hauteur }} className={`overflow-hidden rounded-xl border border-border ${dessin ? 'cursor-crosshair [&_.leaflet-container]:cursor-crosshair' : ''}`}>
@@ -72,7 +75,7 @@ export default function ZoneMap({
         </LayersControl>
         <Cadrage zones={zones} />
         {/* Aucune zone encore : la commune de la Mairie plutôt que Yaoundé. */}
-        <CentrageCompte vide={zones.length === 0 && !points?.length} />
+        <CentrageCompte vide={zones.length === 0 && !points?.length && reperes.length === 0} />
         <Clics actif={!!dessin} onPoint={(p) => onPoint?.(p)} />
         {/* Sans gestionnaire de clic : en dessin, le clic remonte à la carte et pose un sommet. */}
         {voisines.map((z) => (
@@ -117,6 +120,15 @@ export default function ZoneMap({
             </Polygon>
           );
         })}
+        {reperes.map((r) => (
+          <CircleMarker
+            key={`repere-${r.id}`}
+            center={[r.lat, r.lng]}
+            radius={4}
+            interactive={false}
+            pathOptions={{ color: '#fff', weight: 1.5, fillColor: '#0B1E3B', fillOpacity: 0.85 }}
+          />
+        ))}
         {dessin && points && points.length > 0 && (
           <>
             {points.length >= 3 ? (

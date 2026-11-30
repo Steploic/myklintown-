@@ -11,10 +11,12 @@ import { EtatHorsLigne } from '@/components/hors-ligne/etat-hors-ligne';
 import { paiementEnLigneDisponible } from '@/lib/paiement/service';
 import { encaissementEnLigneOuvert } from '@/lib/paiement/regles';
 import { requireEntreprise } from '@/lib/precollecteur/context';
-import { blocageAuPassage, clientsDeTournee } from '@/lib/clients-tournee';
+import { blocageAuPassage, clientsDeTournee, passagesFaitsSemaine } from '@/lib/clients-tournee';
+import { semaineDuJour } from '@/lib/semaine';
 import { BoutonStatutTournee } from '@/components/precollecteur/bouton-statut-tournee';
 import { row, rows, toutesLesLignes } from '@/lib/server';
 import { dateFr, dateHeureFr, heureFr, STATUT_TOURNEE, statutAbonnement } from '@/lib/format';
+import { libellePerimetre } from '@/lib/tournees-carte';
 import type { Tournee } from '@/lib/types';
 
 export const metadata = { title: 'Tournée' };
@@ -38,9 +40,11 @@ export default async function TourneePage({ params }: { params: Promise<{ id: st
   );
   const collectes = rows<{ id: string; statut: Passage['statut']; motif: string | null; client_id: string }>(co);
   const ids = collectes.map((c) => c.client_id);
-  const [cl, blocage, eq, att, pos] = await Promise.all([
+  const [cl, blocage, ailleurs, eq, att, pos] = await Promise.all([
     clientsDeTournee(supabase, ids),
     blocageAuPassage(supabase),
+    // Où en est chaque abonné dans la semaine de la tournée (lundi → dimanche, Yaoundé).
+    passagesFaitsSemaine(supabase, ids, semaineDuJour(t.date), t.id),
     supabase.from('tournee_equipe').select('employe_id, employes(nom)').eq('tournee_id', id),
     toutesLesLignes((de, a) =>
       supabase.from('paiements_clients').select('id, client_id, montant_fcfa').eq('entreprise_id', entreprise.id).eq('statut', 'a_valider').order('id').range(de, a),
@@ -71,7 +75,13 @@ export default async function TourneePage({ params }: { params: Promise<{ id: st
   }
   const passages: Passage[] = collectes
     .filter((c) => clients.has(c.client_id))
-    .map((c) => ({ id: c.id, statut: c.statut, motif: c.motif, client: clients.get(c.client_id)! }));
+    .map((c) => ({
+      id: c.id,
+      statut: c.statut,
+      motif: c.motif,
+      client: clients.get(c.client_id)!,
+      faitsAilleurs: ailleurs ? (ailleurs.get(c.client_id) ?? 0) : undefined,
+    }));
 
   const s = STATUT_TOURNEE[t.statut] ?? STATUT_TOURNEE.planifiee!;
   // Une tournée terminée (ou annulée) est en lecture seule : plus de scan ni
@@ -86,7 +96,7 @@ export default async function TourneePage({ params }: { params: Promise<{ id: st
         sousTitre={
           <span className="flex flex-wrap items-center gap-2">
             <span className={s.chip}>{s.label}</span>
-            {[t.zones?.nom ?? 'Tous clients', t.tricycles?.nom].filter(Boolean).join(' · ')}
+            {[libellePerimetre(t, t.zones?.nom), t.tricycles?.nom].filter(Boolean).join(' · ')}
             {t.debut_at && <span className="text-small">· départ {dateHeureFr(t.debut_at)}</span>}
             {t.fin_at && <span className="text-small">· retour {dateHeureFr(t.fin_at)}</span>}
           </span>
@@ -125,7 +135,7 @@ export default async function TourneePage({ params }: { params: Promise<{ id: st
           <EmptyState
             icon={Flag}
             titre="Aucun passage prévu"
-            texte="Aucun client actif dans cette zone au moment de la planification. Scannez un QR code pour ajouter un passage hors planning."
+            texte="Aucun client actif dans ce choix au moment de la planification. Scannez un QR code pour ajouter un passage hors planning."
           />
         </div>
       )}
@@ -187,6 +197,7 @@ export default async function TourneePage({ params }: { params: Promise<{ id: st
               { ton: 'neutre', label: 'Autre' },
               { ton: 'direct', label: 'Équipe (en direct)' },
             ]}
+            zones={t.contour ? [{ id: 'secteur', nom: 'Secteur choisi pour la tournée', contour: t.contour }] : undefined}
             hauteur={420}
             sansPosition={passages.filter((p) => p.client.lat == null || p.client.lng == null).length}
           />
