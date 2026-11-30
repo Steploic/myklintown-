@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, useTransition } from 'react';
+import { Fragment, useEffect, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { AlertCircle, Banknote, CalendarCheck, Check, CloudOff, CloudUpload, Loader2, MapPin, QrCode, RotateCcw, ShieldAlert, ShieldCheck, TriangleAlert, X } from 'lucide-react';
@@ -9,7 +9,7 @@ import { QrScanner } from '@/components/qr-scanner';
 import { encaisserEspecesAction, marquerCollecteAction, scannerClientAction, type ResultatScan } from '@/lib/terrain-actions';
 import { estPanneReseau, fcfa, MOTIFS_NON_REALISEE, statutAbonnement } from '@/lib/format';
 import { consigneTerrain, extraireCodeClient, motifTerrain } from '@/lib/metier';
-import { compteSemaine, type CompteSemaine } from '@/lib/semaine';
+import { compteSemaine, rangDansLaTournee, type CompteSemaine } from '@/lib/semaine';
 import type { ConsigneTerrain } from '@/lib/types';
 import { ajouter, oublierRefus, type OperationTerrain } from '@/lib/hors-ligne/file-terrain';
 import { useFileTerrain } from './use-file-terrain';
@@ -225,11 +225,12 @@ export function TourneeRunner({
   const faits = passages.filter((p) => vue(p.id).statut === 'realisee').length;
   const rates = passages.filter((p) => vue(p.id).statut === 'non_realisee').length;
   const restants = passages.length - faits - rates;
-  const ordonnes = [...passages].sort((a, b) => {
-    const sa = vue(a.id).statut === 'prevue' ? 0 : 1;
-    const sb = vue(b.id).statut === 'prevue' ? 0 : 1;
-    return sa - sb || a.client.nom.localeCompare(b.client.nom);
-  });
+  // À servir d'abord ; puis les foyers dont la fréquence de la semaine est déjà
+  // atteinte (passage en plus), mis à part ; puis ceux déjà pointés ici.
+  const rang = (p: Passage) => rangDansLaTournee(vue(p.id).statut, p.faitsAilleurs, p.client.passages_semaine);
+  const ordonnes = [...passages].sort((a, b) => rang(a) - rang(b) || a.client.nom.localeCompare(b.client.nom));
+  const dejaServis = ordonnes.filter((p) => rang(p) === 1).length;
+  const premierDejaServi = ordonnes.find((p) => rang(p) === 1)?.id;
 
   const rs = resultat?.client ? statutAbonnement(resultat.client.statut_abonnement) : null;
   const t = rs ? TERRAIN[resultat?.consigne ? TERRAIN_DE[resultat.consigne] : rs.terrain] : null;
@@ -253,6 +254,14 @@ export function TourneeRunner({
           <span className="bg-terrain-ok transition-all" style={{ width: `${(faits / Math.max(1, passages.length)) * 100}%` }} />
           <span className="bg-terrain-stop transition-all" style={{ width: `${(rates / Math.max(1, passages.length)) * 100}%` }} />
         </div>
+        {dejaServis > 0 && (
+          <p className="mt-2 flex items-center gap-1.5 text-small text-brand-blue" data-testid="resume-deja-servis">
+            <CalendarCheck size={14} aria-hidden />
+            {dejaServis === 1
+              ? '1 foyer a déjà eu ses passages de la semaine : en bas de la liste.'
+              : `${dejaServis} foyers ont déjà eu leurs passages de la semaine : en bas de la liste.`}
+          </p>
+        )}
         {(!file.enLigne || file.enAttente.length > 0) && (
           <div
             role="status"
@@ -374,7 +383,16 @@ export function TourneeRunner({
           const motif = e.statut === 'prevue' && consigne !== 'servir' ? motifTerrain({ ...p.client, consigne_terrain: consigne }) : null;
           const semaine = compteDuPassage(p, e.statut === 'realisee');
           return (
-            <li key={p.id} className={cn('card-soft overflow-hidden', e.statut !== 'prevue' && 'opacity-80')}>
+            <Fragment key={p.id}>
+            {p.id === premierDejaServi && (
+              <li className="px-1 pt-3" data-testid="titre-deja-servis">
+                <p className="flex items-center gap-1.5 text-body-sm font-semibold text-brand-blue">
+                  <CalendarCheck size={16} aria-hidden /> Déjà servis cette semaine ({dejaServis})
+                </p>
+                <p className="text-small text-muted-foreground">Fréquence convenue atteinte : un passage de plus seulement si c’est prévu avec l’abonné.</p>
+              </li>
+            )}
+            <li className={cn('card-soft overflow-hidden', e.statut !== 'prevue' && 'opacity-80', rang(p) === 1 && 'bg-brand-blue/5')}>
               <div className="flex items-stretch">
                 <span className={cn('w-1.5 shrink-0', bande)} aria-hidden />
                 <div className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-3 p-3.5">
@@ -539,6 +557,7 @@ export function TourneeRunner({
                 </div>
               )}
             </li>
+            </Fragment>
           );
         })}
       </ul>
