@@ -4,6 +4,7 @@
   "regions": ["dub1"],
   "crons": [
     { "path": "/api/paiements/rapprochement", "schedule": "0 5 * * *" },
-    { "path": "/api/paiements/reversements", "schedule": "0 6 * * 1" }
+    { "path": "/api/paiements/reversements", "schedule": "0 6 * * 1" },
+    { "path": "/api/taches/identites", "schedule": "30 4 * * *" }
   ]
 }

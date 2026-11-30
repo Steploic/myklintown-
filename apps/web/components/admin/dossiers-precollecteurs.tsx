@@ -1,4 +1,5 @@
-import { BadgeCheck, Check, X } from 'lucide-react';
+import { BadgeCheck, Check, IdCard, X } from 'lucide-react';
+import { FACES, lienPhotoIdentite, type Face } from '@/lib/identite';
 import { Section } from '@/components/ui/blocks';
 import { ActionForm, SubmitButton } from '@/components/ui/action-form';
 import { CarteVitrine } from '@/components/annuaire/carte-vitrine';
@@ -25,13 +26,31 @@ export interface DossierEntreprise {
   entreprise_communes: { commune_id: string; autorisation_path: string | null; communes: { nom: string } | null }[] | null;
 }
 
+/** Photo de CNI (migration 20261130000033) : employe_id null pour le responsable. */
+export interface PieceIdentiteAdmin {
+  id: string;
+  entreprise_id: string;
+  employe_id: string | null;
+  face: Face;
+  employes: { nom: string } | null;
+}
+
 const ORDRE: Record<DossierStatut, number> = { soumis: 0, refuse: 1, incomplet: 2, valide: 3 };
 
 /**
  * Dossiers des précollecteurs, pour l'équipe MyKlinTown : ceux à vérifier en
  * tête, pièces ouvertes par URL signée, puis la décision.
  */
-export function DossiersPrecollecteurs({ dossiers, urls }: { dossiers: DossierEntreprise[]; urls: Map<string, string> }) {
+export function DossiersPrecollecteurs({
+  dossiers,
+  urls,
+  identites = [],
+}: {
+  dossiers: DossierEntreprise[];
+  urls: Map<string, string>;
+  identites?: PieceIdentiteAdmin[];
+}) {
+  const cniDe = (entreprise: string) => identites.filter((p) => p.entreprise_id === entreprise);
   const tries = [...dossiers].sort(
     (a, b) =>
       ORDRE[etatDossier(a.dossier_statut)] - ORDRE[etatDossier(b.dossier_statut)] ||
@@ -71,7 +90,11 @@ export function DossiersPrecollecteurs({ dossiers, urls }: { dossiers: DossierEn
                       <Lien chemin={c.autorisation_path} urls={urls} />
                     </Ligne>
                   ))}
+                  <Ligne titre="CNI du responsable">
+                    <FacesCni pieces={cniDe(d.id).filter((p) => p.employe_id === null)} />
+                  </Ligne>
                 </dl>
+                <CniEmployes pieces={cniDe(d.id)} />
               </div>
               <div className="space-y-3">
                 <CarteVitrine nom={d.nom} devise={d.devise} logoPath={d.logo_path} />
@@ -109,6 +132,17 @@ export function DossiersPrecollecteurs({ dossiers, urls }: { dossiers: DossierEn
                     {etat === 'refuse' && d.dossier_motif && <span className="text-small text-muted-foreground">{d.dossier_motif}</span>}
                     <span className={ETATS_DOSSIER[etat].chip}>{ETATS_DOSSIER[etat].label}</span>
                   </span>
+                  {cniDe(d.id).length > 0 && (
+                    <details className="w-full text-small">
+                      <summary className="cursor-pointer font-semibold text-brand-blue">Pièces d’identité ({cniDe(d.id).length} photo{cniDe(d.id).length > 1 ? 's' : ''})</summary>
+                      <dl className="mt-2 grid gap-x-4 gap-y-1 sm:grid-cols-[10rem_1fr]">
+                        <Ligne titre="Responsable">
+                          <FacesCni pieces={cniDe(d.id).filter((p) => p.employe_id === null)} />
+                        </Ligne>
+                      </dl>
+                      <CniEmployes pieces={cniDe(d.id)} />
+                    </details>
+                  )}
                 </li>
               );
             })}
@@ -125,6 +159,53 @@ function Ligne({ titre, children }: { titre: string; children: React.ReactNode }
       <dt className="text-muted-foreground">{titre}</dt>
       <dd>{children}</dd>
     </>
+  );
+}
+
+/** Recto et verso d'une CNI : chaque lien crée à la demande un lien signé de 60 s (`/api/identite/…`). */
+function FacesCni({ pieces }: { pieces: Pick<PieceIdentiteAdmin, 'id' | 'face'>[] }) {
+  if (!pieces.length) return <span className="chip-relance">Manquante</span>;
+  return (
+    <span className="flex flex-wrap items-center gap-3">
+      {FACES.map((face) => {
+        const p = pieces.find((x) => x.face === face);
+        return p ? (
+          <a key={face} href={lienPhotoIdentite(p.id)} target="_blank" rel="noreferrer noopener" className="font-semibold capitalize text-brand-blue hover:underline">
+            {face}
+          </a>
+        ) : (
+          <span key={face} className="chip-relance">{face} manquant</span>
+        );
+      })}
+    </span>
+  );
+}
+
+/** CNI des employés, gardées en cas de litige grave. */
+function CniEmployes({ pieces }: { pieces: PieceIdentiteAdmin[] }) {
+  const parEmploye = new Map<string, { nom: string; pieces: PieceIdentiteAdmin[] }>();
+  for (const p of pieces) {
+    if (!p.employe_id) continue;
+    const e = parEmploye.get(p.employe_id) ?? { nom: p.employes?.nom ?? 'Employé', pieces: [] };
+    e.pieces.push(p);
+    parEmploye.set(p.employe_id, e);
+  }
+  if (!parEmploye.size) return null;
+  return (
+    <details className="mt-2 text-small">
+      <summary className="flex cursor-pointer items-center gap-1.5 font-semibold text-brand-blue">
+        <IdCard size={14} /> CNI des employés ({parEmploye.size})
+      </summary>
+      <dl className="mt-2 grid gap-x-4 gap-y-1 sm:grid-cols-[10rem_1fr]">
+        {[...parEmploye.entries()]
+          .sort((a, b) => a[1].nom.localeCompare(b[1].nom))
+          .map(([id, e]) => (
+            <Ligne key={id} titre={e.nom}>
+              <FacesCni pieces={e.pieces} />
+            </Ligne>
+          ))}
+      </dl>
+    </details>
   );
 }
 

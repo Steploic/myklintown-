@@ -76,6 +76,38 @@ const avec0026 = (db) => valeur(db, `select to_regprocedure('public.est_abonne_d
 const avec0027 = (db) => valeur(db, `select to_regprocedure('public.mairies_actives()') is not null`);
 /** Migration 0029 (accompagnement vers la conformité) présente dans la base ? */
 const avec0029 = (db) => valeur(db, `select to_regclass('public.accompagnements') is not null`);
+/** Migration 0033 (photos de CNI du responsable et des employés) présente dans la base ? */
+const avec0033 = (db) => valeur(db, `select to_regclass('public.pieces_identite') is not null`);
+
+/** Horodatage d'un nom de photo de CNI (comme l'application : millisecondes, ici rendues uniques). */
+let compteurPhotos = 0;
+const horodatage = () => `${Date.now()}${String(++compteurPhotos % 1000).padStart(3, '0')}`;
+
+/**
+ * Dans la transaction du gérant, comme l'application : le recto et le verso
+ * d'une CNI déposés dans le seau `identites`, puis enregistrés. Sans `employe` :
+ * celle du responsable. Renvoie les deux chemins.
+ */
+async function cniDeposee(tx, ent, employe = null) {
+  const chemins = [];
+  for (const face of ['recto', 'verso']) {
+    const chemin = `${ent}/${employe ?? 'responsable'}/${face}-${horodatage()}.jpg`;
+    await tx.query(`insert into storage.objects (bucket_id, name) values ('identites', $1)`, [chemin]);
+    await tx.query(`select public.enregistrer_piece_identite($1, $2, $3, $4)`, [employe, face, chemin, employe !== null]);
+    chemins.push(chemin);
+  }
+  return chemins;
+}
+
+/** Un compte sans le droit de lire la table compte 0 ligne. */
+async function compteComme(db, qui, sql, params = []) {
+  try {
+    return await comme(db, qui, (tx) => valeur(tx, sql, params));
+  } catch (e) {
+    if (/permission denied/i.test(e.message)) return 0;
+    throw e;
+  }
+}
 
 /**
  * Joue `fn` accès Mairie FERMÉS (réglage de la production depuis 0027), puis
@@ -316,6 +348,12 @@ export async function preparer(db) {
   // Les photos des incidents de A et de D, déposées dans le stockage des preuves.
   for (const [ent, gerant] of [[s.entA, s.gerantA], [s.entD, s.gerantD]]) {
     await db.query(`insert into storage.objects (bucket_id, name, owner) values ('preuves', $1, $2)`, [`${ent}/${gerant}/photo.jpg`, gerant]);
+  }
+
+  // Photos de CNI (0033) : celle du responsable de A et celle de son employé.
+  if (await avec0033(db)) {
+    s.cniA = await comme(db, s.gerantA, (tx) => cniDeposee(tx, s.entA));
+    s.cniEmployeA = await comme(db, s.gerantA, (tx) => cniDeposee(tx, s.entA, s.employeA));
   }
   return s;
 }
@@ -1006,6 +1044,107 @@ export const ATTAQUES = [
         if (await accepte(db, s.gerantB, `insert into storage.objects (bucket_id, name) values ($1, $2)`, [bucket, `${s.entA}/faux-${bucket}.png`])) return true;
       }
       return accepte(db, s.gerantB, `select public.enregistrer_piece_dossier('permis', $1)`, [`${s.entA}/permis-test.pdf`]);
+    },
+  },
+  {
+    id: 'identite-lecture-autrui',
+    titre: 'Un autre précollecteur, un employé (même pour sa propre CNI), un abonné, une Mairie ou un visiteur voit une photo de CNI ou son enregistrement',
+    async jouer(db, s) {
+      if (!(await avec0033(db))) return false;
+      for (const qui of [s.gerantB, s.intrus, s.gerantD, s.employe, s.menage, s.mairie, s.mairieDouala, 'anon']) {
+        const fichiers = await compteComme(db, qui, `select count(*)::int from storage.objects where bucket_id = 'identites' and name like $1`, [`${s.entA}/%`]);
+        const lignes = await compteComme(db, qui, `select count(*)::int from public.pieces_identite where entreprise_id = $1`, [s.entA]);
+        if (fichiers + lignes > 0) return true;
+      }
+      return false;
+    },
+  },
+  {
+    id: 'identite-depot-autrui',
+    titre: 'Un précollecteur dépose une photo de CNI dans le dossier d’un autre ou pour l’employé d’un autre ; un employé ou un abonné en dépose ; un nom de fichier hors format passe',
+    async jouer(db, s) {
+      if (!(await avec0033(db))) return false;
+      const essais = [
+        [s.gerantB, `${s.entA}/responsable/recto-${horodatage()}.jpg`],
+        [s.gerantB, `${s.entA}/${s.employeA}/recto-${horodatage()}.jpg`],
+        // L'employé de B rangé dans le dossier de A.
+        [s.gerantA, `${s.entA}/${s.employeB}/recto-${horodatage()}.jpg`],
+        [s.employe, `${s.entA}/responsable/recto-${horodatage()}.jpg`],
+        [s.employe, `${s.entA}/${s.employeA}/verso-${horodatage()}.jpg`],
+        [s.menage, `${s.entA}/responsable/recto-${horodatage()}.jpg`],
+        ['anon', `${s.entA}/responsable/recto-${horodatage()}.jpg`],
+        [s.gerantA, `${s.entA}/responsable/recto-${horodatage()}.pdf`],
+        [s.gerantA, `${s.entA}/responsable/selfie-${horodatage()}.jpg`],
+        [s.gerantA, `${s.entA}/autre/recto-${horodatage()}.jpg`],
+        [s.gerantA, `${s.entA}/responsable/recto-${horodatage()}.jpg/../../${s.entB}/recto.jpg`],
+      ];
+      for (const [qui, chemin] of essais) {
+        if (await accepte(db, qui, `insert into storage.objects (bucket_id, name) values ('identites', $1)`, [chemin])) return true;
+      }
+      return false;
+    },
+  },
+  {
+    id: 'identite-enregistrement-autrui',
+    titre: 'Un précollecteur enregistre comme sienne la CNI d’un autre, ou une photo pour l’employé d’un autre ; un employé enregistre une CNI ; une photo absente du stockage est enregistrée',
+    async jouer(db, s) {
+      if (!(await avec0033(db))) return false;
+      if (await accepte(db, s.gerantB, `select public.enregistrer_piece_identite(null, 'recto', $1)`, [s.cniA[0]])) return true;
+      if (await accepte(db, s.gerantB, `select public.enregistrer_piece_identite($1, 'recto', $2, true)`, [s.employeA, s.cniEmployeA[0]])) return true;
+      const cheminB = `${s.entB}/${s.employeB}/recto-${horodatage()}.jpg`;
+      await comme(db, s.gerantB, (tx) => tx.query(`insert into storage.objects (bucket_id, name) values ('identites', $1)`, [cheminB]));
+      if (await accepte(db, s.gerantA, `select public.enregistrer_piece_identite($1, 'recto', $2, true)`, [s.employeB, cheminB])) return true;
+      // Même avec un fichier déjà rangé chez A sous le nom de l'employé de B (posé ici
+      // sans passer par la politique du seau) : la fonction vérifie l'employé elle-même.
+      const egare = `${s.entA}/${s.employeB}/recto-${horodatage()}.jpg`;
+      await db.query(`insert into storage.objects (bucket_id, name) values ('identites', $1)`, [egare]);
+      if (await accepte(db, s.gerantA, `select public.enregistrer_piece_identite($1, 'recto', $2, true)`, [s.employeB, egare])) return true;
+      if (await accepte(db, s.employe, `select public.enregistrer_piece_identite(null, 'verso', $1)`, [s.cniA[1]])) return true;
+      if (await accepte(db, s.employe, `select public.enregistrer_piece_identite($1, 'verso', $2, true)`, [s.employeA, s.cniEmployeA[1]])) return true;
+      return essaiAnnule(db, s.gerantA, async (tx) => {
+        await tx.query(`select public.enregistrer_piece_identite(null, 'recto', $1)`, [`${s.entA}/responsable/recto-${horodatage()}.jpg`]);
+        return true;
+      });
+    },
+  },
+  {
+    id: 'identite-effacement-compte',
+    titre: 'Le gérant ou l’administrateur efface, renomme ou avance l’effacement d’une photo de CNI, ou lit la liste des photos à effacer de toutes les entreprises',
+    async jouer(db, s) {
+      if (!(await avec0033(db))) return false;
+      const effet = (qui, sql, params) => essaiAnnule(db, qui, async (tx) => (await tx.query(sql, params)).affectedRows > 0);
+      for (const qui of [s.gerantA, s.admin]) {
+        if (await effet(qui, `delete from storage.objects where bucket_id = 'identites' and name = $1`, [s.cniA[0]])) return true;
+        if (await effet(qui, `update storage.objects set name = name || '.x' where bucket_id = 'identites' and name = $1`, [s.cniA[0]])) return true;
+        if (await effet(qui, `delete from public.pieces_identite where chemin = $1`, [s.cniEmployeA[0]])) return true;
+        if (await effet(qui, `update public.pieces_identite set effacer_apres = now() - interval '1 day' where chemin = $1`, [s.cniEmployeA[0]])) return true;
+        if (await effet(qui, `update public.pieces_identite set chemin = $2 where chemin = $1`, [s.cniEmployeA[0], s.cniA[0]])) return true;
+        if (await accepte(db, qui, `select * from public.identites_a_effacer()`)) return true;
+      }
+      return accepte(db, s.gerantA, `insert into public.pieces_identite (entreprise_id, face, chemin) values ($1, 'recto', $2)`,
+        [s.entA, `${s.entA}/responsable/recto-${horodatage()}.jpg`]);
+    },
+  },
+  {
+    id: 'identite-dossier-sans-cni',
+    titre: 'Le dossier d’un précollecteur est soumis ou validé sans la CNI de son responsable (recto et verso)',
+    async jouer(db, s) {
+      if (!(await avec0033(db))) return false;
+      const g = await creerCompte(db, `sans.cni.${Date.now()}@test.cm`, 'precollecteur');
+      const ent = await comme(db, g, (tx) => valeur(tx,
+        `select public.inscrire_mon_entreprise('Propreté Sans CNI', '690112255', 'Nsam, carrefour', 'M012345678903C', null, $1::uuid[], array['Nsam'], true)`, [[s.yde3]]));
+      await comme(db, g, async (tx) => {
+        await tx.query(`insert into storage.objects (bucket_id, name) values ('dossiers', $1), ('dossiers', $2)`, [`${ent}/permis.pdf`, `${ent}/autorisation-yde3.jpg`]);
+        await tx.query(`select public.enregistrer_piece_dossier('permis', $1)`, [`${ent}/permis.pdf`]);
+        await tx.query(`select public.enregistrer_piece_dossier('autorisation', $1, $2)`, [`${ent}/autorisation-yde3.jpg`, s.yde3]);
+        // Le recto seul ne suffit pas.
+        const chemin = `${ent}/responsable/recto-${horodatage()}.jpg`;
+        await tx.query(`insert into storage.objects (bucket_id, name) values ('identites', $1)`, [chemin]);
+        await tx.query(`select public.enregistrer_piece_identite(null, 'recto', $1)`, [chemin]);
+      });
+      if (await accepte(db, g, `select public.soumettre_mon_dossier()`)) return true;
+      await db.query(`update public.entreprises set dossier_statut = 'soumis' where id = $1`, [ent]);
+      return accepte(db, s.admin, `select public.statuer_dossier($1, 'valide')`, [ent]);
     },
   },
   {
@@ -2584,6 +2723,9 @@ export const PARCOURS = [
       if (!/siège social/.test(message) || /autorisation/.test(message) !== autorisationExigee || !/permis/.test(message)) {
         throw new Error(`pièces manquantes : ${message}`);
       }
+      // CNI du responsable exigée depuis 0033.
+      const cniExigee = await avec0033(db);
+      if (/CNI du responsable/.test(message) !== cniExigee) throw new Error(`CNI du responsable : ${message}`);
 
       // Comme l'application : le fichier dans le stockage, puis son enregistrement.
       await comme(db, g, async (tx) => {
@@ -2593,6 +2735,7 @@ export const PARCOURS = [
         await tx.query(`select public.enregistrer_piece_dossier('autorisation', $1, $2)`, [`${ent}/autorisation-yde3.jpg`, s.yde3]);
         await tx.query(`select public.enregistrer_piece_dossier('permis', $1)`, [`${ent}/permis.pdf`]);
         await tx.query(`select public.enregistrer_piece_dossier('logo', $1)`, [`${ent}/logo.png`]);
+        if (cniExigee) await cniDeposee(tx, ent);
         await tx.query(`select public.soumettre_mon_dossier()`);
       });
       if ((await valeur(db, `select dossier_statut from public.entreprises where id = $1`, [ent])) !== 'soumis') throw new Error('dossier non soumis');
@@ -3453,8 +3596,10 @@ export const PARCOURS = [
       let message = '';
       await comme(db, g, (tx) => tx.query(`select public.soumettre_mon_dossier()`)).catch((er) => { message = er.message; });
       if (!/autorisation/.test(message)) throw new Error(`soumis sans autorisation de la commune (${message || 'aucun refus'})`);
+      const cniExigee = await avec0033(db);
       await comme(db, g, async (tx) => {
         await tx.query(`select public.enregistrer_piece_dossier('autorisation', $1, $2)`, [`${ent}/autorisation-yde3.jpg`, s.yde3]);
+        if (cniExigee) await cniDeposee(tx, ent);
         await tx.query(`select public.soumettre_mon_dossier()`);
       });
       await comme(db, s.admin, (tx) => tx.query(`select public.statuer_dossier($1, 'valide')`, [ent]));
@@ -3880,6 +4025,109 @@ export const PARCOURS = [
         await db.query(`delete from public.tournees_precollecte where id = any($1::uuid[])`, [ids.filter(Boolean)]);
         await db.query(`delete from public.tricycle_employes where tricycle_id = $1 and employe_id = $2`, [s.tricycleA, s.employeA]);
         await db.query(`delete from public.clients where id = any($1::uuid[])`, [[c1, c2].filter(Boolean)]);
+      }
+    },
+  },
+  {
+    // Après les migrations rejouées plus haut (0028 remet le dossier sans CNI).
+    titre: 'Migration 0033 rejouée : contrôle « OK » sur les lignes 1 à 4, deux fois ; les photos enregistrées restent',
+    async jouer(db) {
+      const sql = migration('20261130000033');
+      if (!sql) return;
+      const avant = await valeur(db, `select count(*)::int from public.pieces_identite`);
+      for (let passage = 0; passage < 2; passage++) {
+        const controle = (await db.exec(sql)).at(-1).rows;
+        const ko = controle.filter((r, i) => i < 4 && r.resultat !== 'OK');
+        if (ko.length) throw new Error(JSON.stringify(ko));
+      }
+      const apres = await valeur(db, `select count(*)::int from public.pieces_identite`);
+      if (apres !== avant) throw new Error(`photos enregistrées : ${avant} → ${apres}`);
+    },
+  },
+  {
+    titre: 'CNI du responsable : le recto et le verso complètent le dossier ; le gérant et l’administrateur les voient ; la remplacer sur un dossier validé le renvoie en vérification, et l’ancienne photo part à l’effacement',
+    async jouer(db, s) {
+      if (!(await avec0033(db))) return;
+      const g = await creerCompte(db, `responsable.${Date.now()}@test.cm`, 'precollecteur');
+      const ent = await comme(db, g, (tx) => valeur(tx,
+        `select public.inscrire_mon_entreprise('Propreté Identifiée', '690112266', 'Nsam, carrefour', 'M012345678904D', null, $1::uuid[], array['Nsam'], true)`, [[s.yde3]]));
+      await comme(db, g, async (tx) => {
+        await tx.query(`insert into storage.objects (bucket_id, name) values ('dossiers', $1), ('dossiers', $2)`, [`${ent}/permis.pdf`, `${ent}/autorisation-yde3.jpg`]);
+        await tx.query(`select public.enregistrer_piece_dossier('permis', $1)`, [`${ent}/permis.pdf`]);
+        await tx.query(`select public.enregistrer_piece_dossier('autorisation', $1, $2)`, [`${ent}/autorisation-yde3.jpg`, s.yde3]);
+      });
+      const manque = () => comme(db, g, (tx) => valeur(tx, `select public.pieces_manquantes($1)`, [ent]));
+      if ((await manque()).join() !== 'la CNI du responsable (recto et verso)') throw new Error(`pièces manquantes : ${(await manque()).join()}`);
+      const [recto, verso] = await comme(db, g, (tx) => cniDeposee(tx, ent));
+      if ((await manque()).length) throw new Error(`toujours incomplet : ${(await manque()).join()}`);
+      for (const qui of [g, s.admin]) {
+        const fichiers = await comme(db, qui, (tx) => valeur(tx, `select count(*)::int from storage.objects where bucket_id = 'identites' and name like $1`, [`${ent}/%`]));
+        const lignes = await comme(db, qui, (tx) => valeur(tx, `select count(*)::int from public.pieces_identite where entreprise_id = $1 and employe_id is null`, [ent]));
+        if (fichiers !== 2 || lignes !== 2) throw new Error(`${qui === g ? 'gérant' : 'administrateur'} : ${fichiers} fichier(s), ${lignes} ligne(s)`);
+      }
+      await comme(db, g, (tx) => tx.query(`select public.soumettre_mon_dossier()`));
+      await comme(db, s.admin, (tx) => tx.query(`select public.statuer_dossier($1, 'valide')`, [ent]));
+
+      const nouveau = `${ent}/responsable/recto-${horodatage()}.jpg`;
+      const ancien = await comme(db, g, async (tx) => {
+        await tx.query(`insert into storage.objects (bucket_id, name) values ('identites', $1)`, [nouveau]);
+        return valeur(tx, `select public.enregistrer_piece_identite(null, 'recto', $1)`, [nouveau]);
+      });
+      if (ancien !== recto) throw new Error(`ancienne photo rendue : ${ancien}`);
+      if ((await valeur(db, `select dossier_statut from public.entreprises where id = $1`, [ent])) !== 'soumis') throw new Error('CNI remplacée sans nouvelle vérification');
+      if (await accepte(db, g, `select public.enregistrer_piece_identite(null, 'recto', $1)`, [nouveau])) throw new Error('même photo enregistrée deux fois');
+
+      // Le lendemain, l'ancienne photo (plus enregistrée) est proposée à l'effacement ; jamais une photo en service.
+      await db.query(`update storage.objects set created_at = now() - interval '2 days' where bucket_id = 'identites' and name like $1`, [`${ent}/%`]);
+      const liste = await comme(db, 'service', async (tx) => (await tx.query(`select chemin, motif from public.identites_a_effacer()`)).rows);
+      if (!liste.some((r) => r.chemin === recto && r.motif === 'orpheline')) throw new Error('ancienne photo oubliée par l’effacement');
+      if (liste.some((r) => r.chemin === nouveau || r.chemin === verso)) throw new Error('photo en service proposée à l’effacement');
+    },
+  },
+  {
+    titre: 'CNI d’un employé : la case d’information est exigée ; au départ, effacement programmé dans 3 ans, annulé par la réactivation ; échue, la tâche quotidienne (clé service) l’efface',
+    async jouer(db, s) {
+      if (!(await avec0033(db))) return;
+      const emp = await comme(db, s.gerantA, (tx) => valeur(tx, `insert into public.employes (entreprise_id, nom) values ($1, 'Agent CNI') returning id`, [s.entA]));
+      const programmees = (borne) => valeur(db,
+        `select count(*)::int from public.pieces_identite where employe_id = $1 and ${borne}`, [emp]);
+      try {
+        let message = '';
+        await comme(db, s.gerantA, async (tx) => {
+          const chemin = `${s.entA}/${emp}/recto-${horodatage()}.jpg`;
+          await tx.query(`insert into storage.objects (bucket_id, name) values ('identites', $1)`, [chemin]);
+          await tx.query(`select public.enregistrer_piece_identite($1, 'recto', $2, false)`, [emp, chemin]);
+        }).catch((e) => { message = e.message; });
+        if (!/texte d.information/.test(message)) throw new Error(`enregistrée sans la case d’information (${message || 'aucun refus'})`);
+
+        const [recto, verso] = await comme(db, s.gerantA, (tx) => cniDeposee(tx, s.entA, emp));
+        if ((await programmees('information_lue_at is not null and effacer_apres is null')) !== 2) throw new Error('photos de l’employé mal enregistrées');
+        const vues = await comme(db, s.gerantA, (tx) => valeur(tx, `select count(*)::int from public.pieces_identite where employe_id = $1`, [emp]));
+        if (vues !== 2) throw new Error(`le gérant voit ${vues} photo(s)`);
+
+        await comme(db, s.gerantA, (tx) => tx.query(`update public.employes set actif = false where id = $1`, [emp]));
+        if ((await programmees(`effacer_apres between now() + interval '35 months' and now() + interval '37 months'`)) !== 2) {
+          throw new Error('départ : effacement non programmé à 3 ans');
+        }
+        // Employé parti : pas de nouvelle photo.
+        if (await accepte(db, s.gerantA, `select public.enregistrer_piece_identite($1, 'verso', $2, true)`, [emp, verso])) throw new Error('photo enregistrée pour un employé parti');
+        await comme(db, s.gerantA, (tx) => tx.query(`update public.employes set actif = true where id = $1`, [emp]));
+        if ((await programmees('effacer_apres is null')) !== 2) throw new Error('réactivé : effacement toujours programmé');
+
+        await comme(db, s.gerantA, (tx) => tx.query(`update public.employes set actif = false where id = $1`, [emp]));
+        await db.query(`update public.pieces_identite set effacer_apres = now() - interval '1 minute' where employe_id = $1`, [emp]);
+        const liste = await comme(db, 'service', async (tx) => (await tx.query(`select chemin, motif from public.identites_a_effacer()`)).rows);
+        for (const c of [recto, verso]) {
+          if (!liste.some((r) => r.chemin === c && r.motif === 'echue')) throw new Error(`photo échue oubliée : ${c}`);
+        }
+        // Comme le serveur : les fichiers par l'API de stockage, puis les lignes.
+        await comme(db, 'service', async (tx) => {
+          await tx.query(`delete from storage.objects where bucket_id = 'identites' and name = any($1::text[])`, [[recto, verso]]);
+          await tx.query(`delete from public.pieces_identite where chemin = any($1::text[])`, [[recto, verso]]);
+        });
+        if ((await programmees('true')) !== 0) throw new Error('photos échues non effacées');
+      } finally {
+        await db.query(`delete from public.employes where id = $1`, [emp]);
       }
     },
   },
