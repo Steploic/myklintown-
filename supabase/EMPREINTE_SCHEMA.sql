@@ -17,9 +17,9 @@
 --     des écarts : elles servent à l'analyse.
 --
 -- Fichier GÉNÉRÉ par supabase/tests-securite/empreinte.mjs à partir des
--- migrations du dépôt (dernière : 20261130000035_cni_interrupteur). Ne pas le modifier à la main :
+-- migrations du dépôt (dernière : 20261212000036_etiquettes_stock). Ne pas le modifier à la main :
 -- après toute nouvelle migration, `npm run empreinte` dans supabase/tests-securite.
--- Empreinte attendue : 160 fonctions, 60 tables, 114 politiques, 75 déclencheurs, 155 index, 329 contraintes, 23 types, 4 stockages.
+-- Empreinte attendue : 167 fonctions, 63 tables, 116 politiques, 76 déclencheurs, 161 index, 342 contraintes, 23 types, 4 stockages.
 -- =============================================================================
 with attendu (categorie, objet, valeur, migration) as (
   values
@@ -178,6 +178,19 @@ with attendu (categorie, objet, valeur, migration) as (
     ('contrainte', 'entreprises · entreprises_quartiers_nombre', 'c|5cfd223b5c08', '20261109000017_dossier_precollecteur_annuaire'),
     ('contrainte', 'entreprises · entreprises_rccm_check', 'c|17871a0fd415', '20261019000014_charte_facture_conforme'),
     ('contrainte', 'entreprises · entreprises_statut_check', 'c|3287a35fce9b', '20260928000004_pivot_precollecteurs'),
+    ('contrainte', 'etiquettes · etiquettes_check', 'c|e9561a3ff635', '20261212000036_etiquettes_stock'),
+    ('contrainte', 'etiquettes · etiquettes_check1', 'c|7af464ab1fd1', '20261212000036_etiquettes_stock'),
+    ('contrainte', 'etiquettes · etiquettes_client_id_fkey', 'f|9d1ba29f4217', '20261212000036_etiquettes_stock'),
+    ('contrainte', 'etiquettes · etiquettes_code_check', 'c|aeaf05191953', '20261212000036_etiquettes_stock'),
+    ('contrainte', 'etiquettes · etiquettes_lot_id_fkey', 'f|437e4bc6a2d7', '20261212000036_etiquettes_stock'),
+    ('contrainte', 'etiquettes · etiquettes_pkey', 'p|064a8217bcdd', '20261212000036_etiquettes_stock'),
+    ('contrainte', 'etiquettes · etiquettes_rattachee_par_fkey', 'f|d7d2e77b6945', '20261212000036_etiquettes_stock'),
+    ('contrainte', 'etiquettes_lots · etiquettes_lots_emis_par_fkey', 'f|9782ebad596a', '20261212000036_etiquettes_stock'),
+    ('contrainte', 'etiquettes_lots · etiquettes_lots_entreprise_id_fkey', 'f|c633954251b9', '20261212000036_etiquettes_stock'),
+    ('contrainte', 'etiquettes_lots · etiquettes_lots_libelle_check', 'c|ffdf17f79304', '20261212000036_etiquettes_stock'),
+    ('contrainte', 'etiquettes_lots · etiquettes_lots_numero_key', 'u|2139240f666f', '20261212000036_etiquettes_stock'),
+    ('contrainte', 'etiquettes_lots · etiquettes_lots_pkey', 'p|90276e02fff4', '20261212000036_etiquettes_stock'),
+    ('contrainte', 'etiquettes_lots · etiquettes_lots_quantite_check', 'c|c73e21cf449a', '20261212000036_etiquettes_stock'),
     ('contrainte', 'factures · factures_annulee_par_fkey', 'f|00aa2767d9ff', '20261019000014_charte_facture_conforme'),
     ('contrainte', 'factures · factures_check', 'c|e6d55861d050', '20260928000004_pivot_precollecteurs'),
     ('contrainte', 'factures · factures_client_id_fkey', 'f|1f8ba1ce50d0', '20260928000004_pivot_precollecteurs'),
@@ -358,7 +371,8 @@ with attendu (categorie, objet, valeur, migration) as (
     ('déclencheur', 'public.articles_marketplace · articles_marketplace_updated_at', 'set_updated_at|type=19|etat=O|colonnes=-|args=d41d8cd9', '20260526000001_init'),
     ('déclencheur', 'public.bacs · bacs_updated_at', 'set_updated_at|type=19|etat=O|colonnes=-|args=d41d8cd9', '20260526000001_init'),
     ('déclencheur', 'public.camions · camions_updated_at', 'set_updated_at|type=19|etat=O|colonnes=-|args=d41d8cd9', '20260526000001_init'),
-    ('déclencheur', 'public.clients · clients_colonnes_systeme', 'garde_colonnes_systeme|type=19|etat=O|colonnes=-|args=350e9e32', '20261019000014_charte_facture_conforme'),
+    ('déclencheur', 'public.clients · clients_code_du_stock', 'clients_code_du_stock|type=23|etat=O|colonnes=code|args=d41d8cd9', '20261212000036_etiquettes_stock'),
+    ('déclencheur', 'public.clients · clients_colonnes_systeme', 'garde_colonnes_systeme|type=19|etat=O|colonnes=-|args=fd676f4d', '20261212000036_etiquettes_stock'),
     ('déclencheur', 'public.clients · clients_demo_avant_validation', 'clients_demo_avant_validation|type=7|etat=O|colonnes=-|args=d41d8cd9', '20261118000026_quartiers_signalements_demo'),
     ('déclencheur', 'public.clients · clients_garde_passages', 'garde_suppression_avec_passages|type=11|etat=O|colonnes=-|args=d41d8cd9', '20261129000031_passages_proteges'),
     ('déclencheur', 'public.clients · clients_insertion_systeme', 'garde_insertion_systeme|type=7|etat=O|colonnes=-|args=07027028', '20261114000022_liste_attente_gardes_creation'),
@@ -440,11 +454,14 @@ with attendu (categorie, objet, valeur, migration) as (
     ('fonction', 'changer_statut_tournee(p_tournee uuid, p_statut text)', '387fc2e83da6|definer|search_path=public|anon=non|connecte=oui', '20261019000013_delai_grace_blocage'),
     ('fonction', 'charte_du_client(p_client uuid)', '8b1a5b294145|definer|search_path=public|anon=non|connecte=oui', '20261109000017_dossier_precollecteur_annuaire'),
     ('fonction', 'cle_quartier(p text)', '113570d23f5b|invoker|search_path=public|anon=non|connecte=oui', '20261109000017_dossier_precollecteur_annuaire'),
+    ('fonction', 'clients_code_du_stock()', '3fb2dcb541ad|invoker|search_path=public|anon=non|connecte=oui', '20261212000036_etiquettes_stock'),
     ('fonction', 'clients_demo_avant_validation()', 'b122cfdc1c95|invoker|search_path=public|anon=non|connecte=oui', '20261118000026_quartiers_signalements_demo'),
     ('fonction', 'clients_notes_deplacer()', 'b233eed1c4b3|definer|search_path=public|anon=non|connecte=non', '20261117000025_notes_internes_clients'),
     ('fonction', 'clients_suppression()', 'bb267a3fc700|definer|search_path=public|anon=non|connecte=non', '20261019000014_charte_facture_conforme'),
     ('fonction', 'clients_zone_du_precollecteur()', '43a92b084033|invoker|search_path=public, extensions|anon=non|connecte=oui', '20261126000027_sans_mairie'),
+    ('fonction', 'code_etiquette_neuf()', '6a6da539dca4|invoker|search_path=public|anon=non|connecte=non', '20261212000036_etiquettes_stock'),
     ('fonction', 'comptes_mairie()', 'c00cc971e378|definer|search_path=public|anon=non|connecte=oui', '20261019000016_mairie_par_commune'),
+    ('fonction', 'confier_lot_etiquettes(p_lot uuid, p_entreprise uuid)', '6bd09daa9038|definer|search_path=public|anon=non|connecte=oui', '20261212000036_etiquettes_stock'),
     ('fonction', 'confirmer_passage(p_collecte uuid, p_confirme boolean)', '2282330461b5|definer|search_path=public|anon=non|connecte=oui', '20260928000004_pivot_precollecteurs'),
     ('fonction', 'conservation_identite()', '304f03fd2f50|invoker|search_path=public|anon=non|connecte=oui', '20261130000033_pieces_identite'),
     ('fonction', 'consigne_terrain_calculee(p_statut text, p_reste numeric, p_a_valider numeric)', 'fb756a2b7f0c|invoker|search_path=public|anon=non|connecte=oui', '20261019000013_delai_grace_blocage'),
@@ -471,6 +488,7 @@ with attendu (categorie, objet, valeur, migration) as (
     ('fonction', 'documents_legaux_fige()', 'f5a5be0a681b|invoker|search_path=public|anon=non|connecte=non', '20261019000014_charte_facture_conforme'),
     ('fonction', 'dossier_entreprise(p_nom text)', '789dbfbe62c5|invoker|search_path=public|anon=non|connecte=oui', '20261011000009_audit_securite'),
     ('fonction', 'dossier_revalidation()', 'cb6b496a37e5|invoker|search_path=public|anon=non|connecte=non', '20261116000024_zones_depots_dossier'),
+    ('fonction', 'emettre_lot_etiquettes(p_quantite integer, p_entreprise uuid, p_libelle text)', '0b143ba75cc4|definer|search_path=public|anon=non|connecte=oui', '20261212000036_etiquettes_stock'),
     ('fonction', 'employe_avant_suppression()', 'adb789296259|definer|search_path=public|anon=non|connecte=oui', '20261011000009_audit_securite'),
     ('fonction', 'encaisser_especes(p_client uuid, p_montant integer)', 'd9d5a73d072a|definer|search_path=public|anon=non|connecte=oui', '20261115000023_paiement_en_ligne_garde_fous'),
     ('fonction', 'enregistrer_paiement_en_ligne(p_reference text)', 'c330bcadc6fb|definer|search_path=public|anon=non|connecte=non', '20261115000023_paiement_en_ligne_garde_fous'),
@@ -506,6 +524,7 @@ with attendu (categorie, objet, valeur, migration) as (
     ('fonction', 'identite_depot_permis(p_nom text)', '90224b55beeb|definer|search_path=public|anon=non|connecte=oui', '20261130000033_pieces_identite'),
     ('fonction', 'identites_a_effacer(p_limite integer)', '5504688df89b|definer|search_path=public|anon=non|connecte=non', '20261130000033_pieces_identite'),
     ('fonction', 'indicateurs_pilote(p_perimetre text)', '69e607b64a21|definer|search_path=public|anon=non|connecte=oui', '20261019000016_mairie_par_commune'),
+    ('fonction', 'inscrire_foyer_portail(p_entreprise uuid, p_code text, p_nom text, p_telephone text, p_quartier text, p_adresse text, p_lat double precision, p_lng double precision)', '08dbbb5e26c4|definer|search_path=public|anon=non|connecte=oui', '20261212000036_etiquettes_stock'),
     ('fonction', 'inscrire_mon_entreprise(p_nom text, p_telephone text, p_siege text, p_niu text, p_devise text, p_communes uuid[], p_quartiers text[], p_conditions_acceptees boolean)', 'c639ba16c4f8|definer|search_path=public|anon=non|connecte=oui', '20261109000017_dossier_precollecteur_annuaire'),
     ('fonction', 'instantane_destinataire(p_client uuid)', 'a2b8abc5b9c5|invoker|search_path=public|anon=non|connecte=non', '20261019000014_charte_facture_conforme'),
     ('fonction', 'instantane_emetteur(p_entreprise uuid)', '3636e64b5cbb|invoker|search_path=public|anon=non|connecte=non', '20261019000014_charte_facture_conforme'),
@@ -543,6 +562,7 @@ with attendu (categorie, objet, valeur, migration) as (
     ('fonction', 'precollecteurs_du_point(p_lat double precision, p_lng double precision)', 'ed6b410bef9c|definer|search_path=public, extensions|anon=non|connecte=oui', '20261004000006_retours_tests_equipe'),
     ('fonction', 'prefixe_facture_suivant()', '36d9ce2fa55d|invoker|search_path=public|anon=non|connecte=oui', '20261114000022_liste_attente_gardes_creation'),
     ('fonction', 'prendre_demande(p_demande uuid)', '1c478f487920|definer|search_path=public|anon=non|connecte=oui', '20261114000022_liste_attente_gardes_creation'),
+    ('fonction', 'prendre_etiquette(p_entreprise uuid, p_code text, p_client uuid)', 'fdafcee7a419|definer|search_path=public|anon=non|connecte=non', '20261212000036_etiquettes_stock'),
     ('fonction', 'preparer_remboursement(p_paiement uuid, p_fournisseur text, p_cree_par uuid)', 'c3c3bf82008b|definer|search_path=public|anon=non|connecte=non', '20261129000030_reversements_remboursements'),
     ('fonction', 'preparer_reversement(p_entreprise uuid, p_fournisseur text, p_cree_par uuid)', '781eefce327e|definer|search_path=public|anon=non|connecte=non', '20261129000030_reversements_remboursements'),
     ('fonction', 'promouvoir_utilisateur(p_email text, p_role user_role)', 'bfad83078a1c|definer|search_path=public|anon=non|connecte=non', '20260831000003_securite_rls_et_roles'),
@@ -550,6 +570,7 @@ with attendu (categorie, objet, valeur, migration) as (
     ('fonction', 'purger_donnees_de_test(p_entreprise uuid, p_clients uuid[])', '9a09c0fd96f1|definer|search_path=public|anon=non|connecte=non', '20261019000014_charte_facture_conforme'),
     ('fonction', 'quartier_correspond(p_a text, p_b text)', 'aeaebaa0a1e4|invoker|search_path=public|anon=non|connecte=non', '20261118000026_quartiers_signalements_demo'),
     ('fonction', 'quartiers_normalises(p text[])', 'da5b91e307ea|invoker|search_path=public|anon=non|connecte=oui', '20261109000017_dossier_precollecteur_annuaire'),
+    ('fonction', 'rattacher_etiquette(p_client uuid, p_code text)', 'bf03bdaf3383|definer|search_path=public|anon=non|connecte=oui', '20261212000036_etiquettes_stock'),
     ('fonction', 'rattacher_mon_compte(p_code text, p_telephone text)', 'e0255702b4ed|definer|search_path=public|anon=non|connecte=oui', '20261113000021_rattachement_essais'),
     ('fonction', 'refuser_devis(p_devis uuid)', '8b624081aba6|definer|search_path=public|anon=non|connecte=oui', '20261110000018_devis_tarif_abonne'),
     ('fonction', 'rejoindre_entreprise(p_code text)', 'cc5460680de2|definer|search_path=public|anon=non|connecte=oui', '20261005000007_espace_employe'),
@@ -648,6 +669,12 @@ with attendu (categorie, objet, valeur, migration) as (
     ('index', 'entreprise_membres_pkey', '3e4478befc9b', '20260928000004_pivot_precollecteurs'),
     ('index', 'entreprises_pkey', 'fd1bdc0682b3', '20260928000004_pivot_precollecteurs'),
     ('index', 'entreprises_prefixe_facture_key', '5ae97c716d19', '20261019000014_charte_facture_conforme'),
+    ('index', 'etiquettes_client_idx', '9d55638e06a2', '20261212000036_etiquettes_stock'),
+    ('index', 'etiquettes_lot_idx', '0585f34c29df', '20261212000036_etiquettes_stock'),
+    ('index', 'etiquettes_lots_entreprise_idx', '288c9104538e', '20261212000036_etiquettes_stock'),
+    ('index', 'etiquettes_lots_numero_key', '71d91948852f', '20261212000036_etiquettes_stock'),
+    ('index', 'etiquettes_lots_pkey', 'dea656aa703f', '20261212000036_etiquettes_stock'),
+    ('index', 'etiquettes_pkey', '635011922b6b', '20261212000036_etiquettes_stock'),
     ('index', 'factures_client_idx', '0851145d14a8', '20260928000004_pivot_precollecteurs'),
     ('index', 'factures_compteurs_pkey', 'b51713f27862', '20261019000014_charte_facture_conforme'),
     ('index', 'factures_entreprise_idx', 'c81b6bcda3b4', '20260928000004_pivot_precollecteurs'),
@@ -785,6 +812,8 @@ with attendu (categorie, objet, valeur, migration) as (
     ('politique', 'public.entreprise_membres · membres_lecture', 'select|permissive|authenticated|using=5a8cbf11|check=d41d8cd9', '20261019000016_mairie_par_commune'),
     ('politique', 'public.entreprises · entreprises_lecture', 'select|permissive|authenticated|using=c97e9db5|check=d41d8cd9', '20261019000016_mairie_par_commune'),
     ('politique', 'public.entreprises · entreprises_maj', 'update|permissive|authenticated|using=2708ca82|check=2708ca82', '20261005000007_espace_employe'),
+    ('politique', 'public.etiquettes · etiquettes_lecture', 'select|permissive|authenticated|using=4c73cdde|check=d41d8cd9', '20261212000036_etiquettes_stock'),
+    ('politique', 'public.etiquettes_lots · etiquettes_lots_lecture', 'select|permissive|authenticated|using=ff4732a0|check=d41d8cd9', '20261212000036_etiquettes_stock'),
     ('politique', 'public.factures · factures_agent', 'select|permissive|authenticated|using=686aa0b3|check=d41d8cd9', '20261005000007_espace_employe'),
     ('politique', 'public.factures · factures_client', 'select|permissive|authenticated|using=8f1b397f|check=d41d8cd9', '20260928000004_pivot_precollecteurs'),
     ('politique', 'public.factures · factures_gerant_emission', 'insert|permissive|authenticated|using=d41d8cd9|check=628660a3', '20261019000014_charte_facture_conforme'),
@@ -884,6 +913,9 @@ with attendu (categorie, objet, valeur, migration) as (
     ('table', 'entreprise_communes', 'table|rls=oui|colonnes=6bace8bebb3e|anon=siud', '20261109000017_dossier_precollecteur_annuaire'),
     ('table', 'entreprise_membres', 'table|rls=oui|colonnes=65ae96d24703|anon=siud', '20260928000004_pivot_precollecteurs'),
     ('table', 'entreprises', 'table|rls=oui|colonnes=5e8e05c7a209|anon=siud', '20261109000017_dossier_precollecteur_annuaire'),
+    ('table', 'etiquettes', 'table|rls=oui|colonnes=0420af42a3c2|anon=-', '20261212000036_etiquettes_stock'),
+    ('table', 'etiquettes_lots', 'table|rls=oui|colonnes=801db6601287|anon=-', '20261212000036_etiquettes_stock'),
+    ('table', 'etiquettes_lots_etat', 'vue|rls=non|invoker=oui|colonnes=0ced412cc543|anon=-', '20261212000036_etiquettes_stock'),
     ('table', 'factures', 'table|rls=oui|colonnes=c0ac9454dc14|anon=siud', '20261019000014_charte_facture_conforme'),
     ('table', 'factures_compteurs', 'table|rls=oui|colonnes=7c882e8d37f6|anon=-', '20261019000014_charte_facture_conforme'),
     ('table', 'incidents_precollecte', 'table|rls=oui|colonnes=f02ec40f4834|anon=siud', '20261013000011_indicateurs_pilote'),
@@ -1071,7 +1103,7 @@ infos (categorie, objet, detail) as (
 select etat, categorie, objet, migration, detail
 from (
   select 0 as rang, 'OK' as etat, 'synthèse' as categorie, 'aucun écart' as objet,
-         '20261130000035_cni_interrupteur' as migration,
+         '20261212000036_etiquettes_stock' as migration,
          (select count(*) from attendu)::text || ' objets conformes aux migrations' as detail
    where not exists (select 1 from ecarts)
   union all

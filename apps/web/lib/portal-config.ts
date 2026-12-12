@@ -23,6 +23,7 @@ import {
   ScanLine,
   ScrollText,
   Sun,
+  UserPlus,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -56,6 +57,8 @@ export const EMPLOYE_NAV: PortalNavItem[] = [
   { href: '/employe', label: 'Aujourd’hui', icon: Sun },
   { href: '/employe/scan', label: 'Scanner', icon: ScanLine },
   { href: '/employe/incidents/nouveau', label: 'Déclarer un incident', icon: Camera, court: 'Incident' },
+  // Étiquette du stock collée au portail (20261212000036) : il faut du réseau.
+  { href: '/employe/inscrire', label: 'Inscrire un foyer', icon: UserPlus, court: 'Inscrire' },
   { href: '/employe/historique', label: 'Historique', icon: History },
 ];
 
@@ -74,6 +77,7 @@ export const DASHBOARD_NAV: PortalNavItem[] = [
   { href: '/dashboard/precollecteurs', label: 'Précollecteurs', icon: Truck },
   { href: '/dashboard/paiements', label: 'Paiements', icon: Wallet, roles: ['admin'] },
   { href: '/dashboard/accompagnements', label: 'Accompagnements', icon: GraduationCap, court: 'Accompagner', roles: ['admin'] },
+  { href: '/dashboard/etiquettes', label: 'Étiquettes QR', icon: QrCode, court: 'Étiquettes', roles: ['admin'] },
   { href: '/dashboard/incidents', label: 'Incidents', icon: AlertTriangle },
   { href: '/dashboard/acces', label: 'Demandes d’accès', icon: KeyRound, roles: ['admin'] },
   { href: '/dashboard/documents', label: 'Textes à accepter', icon: ScrollText, court: 'Textes', roles: ['admin'] },
