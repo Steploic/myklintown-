@@ -8,6 +8,7 @@ import {
   nettoyerReponses,
   QUESTIONS,
   resumerReponses,
+  type Categorie,
 } from '@/lib/devis';
 
 // L'espace des milliers de fcfa() est une espace fine insécable : on la normalise.
@@ -58,6 +59,76 @@ describe('nettoyage des réponses (liste blanche)', () => {
   it('oui / non : seulement un vrai booléen', () => {
     expect(nettoyerReponses('institution', { stockage_centralise: 'oui' })).toEqual({});
     expect(nettoyerReponses('institution', { stockage_centralise: false })).toEqual({ stockage_centralise: false });
+  });
+});
+
+// Retours du 12/12/2026 : l'hôtel, et « Autre » avec un champ libre dans chaque liste de types.
+describe('hôtel et option « Autre »', () => {
+  const LISTES = [
+    ['residentiel', 'type_logement'],
+    ['commerce', 'type_commerce'],
+    ['entreprise', 'secteur'],
+    ['institution', 'type_institution'],
+  ] as const;
+
+  /** Les options d'une question à choix. */
+  function options(categorie: Categorie, cle: string): Record<string, string> {
+    const q = QUESTIONS[categorie].find((x) => x.cle === cle);
+    if (q?.type !== 'choix') throw new Error(`${cle} doit être une question à choix`);
+    return q.options;
+  }
+
+  it('l’hôtel est un type de commerce, et la catégorie le dit', () => {
+    expect(nettoyerReponses('commerce', { type_commerce: 'hotel' })).toEqual({ type_commerce: 'hotel' });
+    expect(resumerReponses('commerce', { type_commerce: 'hotel' })).toEqual(['Type de commerce : Hôtel, auberge']);
+    const commerce = CATEGORIES.find((c) => c.cle === 'commerce')!;
+    expect(commerce.label).toBe('Mon commerce, restaurant ou hôtel');
+    expect(commerce.detail).toMatch(/hôtel/);
+  });
+
+  it.each(LISTES)('%s : « Autre » en dernier, suivi juste après de « Précisez »', (categorie, cle) => {
+    expect(Object.entries(options(categorie, cle)).at(-1)).toEqual(['autre', 'Autre']);
+    const questions = QUESTIONS[categorie];
+    expect(questions[questions.findIndex((q) => q.cle === cle) + 1]).toMatchObject({ cle: `${cle}_autre`, label: 'Précisez', type: 'texte', max: 120 });
+  });
+
+  it.each(LISTES)('%s : la précision est gardée seulement avec « Autre »', (categorie, cle) => {
+    const precision = `${cle}_autre`;
+    expect(nettoyerReponses(categorie, { [cle]: 'autre', [precision]: '  salon de coiffure  ' })).toEqual({
+      [cle]: 'autre',
+      [precision]: 'salon de coiffure',
+    });
+    // « Autre » sans précision : accepté tel quel.
+    expect(nettoyerReponses(categorie, { [cle]: 'autre' })).toEqual({ [cle]: 'autre' });
+    expect(nettoyerReponses(categorie, { [cle]: 'autre', [precision]: '   ' })).toEqual({ [cle]: 'autre' });
+    // Un autre type, ou aucun : la précision est ignorée.
+    const [autreType = ''] = Object.keys(options(categorie, cle));
+    expect(autreType).not.toBe('autre');
+    expect(nettoyerReponses(categorie, { [cle]: autreType, [precision]: 'pirate' })).toEqual({ [cle]: autreType });
+    expect(nettoyerReponses(categorie, { [precision]: 'pirate' })).toEqual({});
+  });
+
+  it('précision limitée à 120 caractères', () => {
+    const r = nettoyerReponses('commerce', { type_commerce: 'autre', type_commerce_autre: 'x'.repeat(300) });
+    expect(r.type_commerce_autre).toBe('x'.repeat(120));
+  });
+
+  it('fiche du précollecteur : la précision suit « Autre » sur la même ligne', () => {
+    expect(resumerReponses('commerce', { type_commerce: 'autre', type_commerce_autre: 'salon de coiffure', heure_ideale: 'avant 7 h' })).toEqual([
+      'Type de commerce : Autre — salon de coiffure',
+      'Heure idéale de passage : avant 7 h',
+    ]);
+    expect(resumerReponses('commerce', { type_commerce: 'autre' })).toEqual(['Type de commerce : Autre']);
+    expect(resumerReponses('entreprise', { secteur: 'autre', secteur_autre: 'imprimerie' })).toEqual(['Secteur d’activité : Autre — imprimerie']);
+    // Une précision restée sans « Autre » (jamais gardée par le nettoyage) n'apparaît pas seule.
+    expect(resumerReponses('residentiel', { type_logement: 'maison', type_logement_autre: 'studio' })).toEqual([
+      'Type de logement : Maison individuelle',
+    ]);
+  });
+
+  it('« Autre » ne déclenche pas les questions propres à un type d’institution', () => {
+    expect(nettoyerReponses('institution', { type_institution: 'autre', dasri: true, eleves: 300 })).toEqual({ type_institution: 'autre' });
+    expect(aDesDasri('institution', { type_institution: 'autre', dasri: true })).toBe(false);
   });
 });
 

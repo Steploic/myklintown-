@@ -5,6 +5,10 @@
  *
  * Partagé entre le formulaire (navigateur), l'action serveur qui le valide et
  * la fiche que lit le précollecteur : une seule liste des questions.
+ *
+ * Retours du 12/12/2026 : l'hôtel entre dans la catégorie commerce, et chaque
+ * liste de types finit par « Autre », suivi d'un champ libre pour préciser,
+ * afin de ne pas enfermer le demandeur dans un choix qui ne le décrit pas.
  */
 import { fcfa } from './format';
 
@@ -12,7 +16,7 @@ export type Categorie = 'residentiel' | 'commerce' | 'entreprise' | 'institution
 
 export const CATEGORIES: { cle: Categorie; label: string; detail: string }[] = [
   { cle: 'residentiel', label: 'Mon domicile', detail: 'Maison, appartement, concession, immeuble' },
-  { cle: 'commerce', label: 'Mon commerce ou restaurant', detail: 'Boutique, restaurant, marché, boulangerie…' },
+  { cle: 'commerce', label: 'Mon commerce, restaurant ou hôtel', detail: 'Boutique, restaurant, hôtel, marché, boulangerie…' },
   { cle: 'entreprise', label: 'Mon entreprise ou atelier', detail: 'Bureaux, menuiserie, garage, couture…' },
   { cle: 'institution', label: 'Mon institution', detail: 'École, université, centre de santé, administration' },
 ];
@@ -63,17 +67,36 @@ export type Question =
   | { cle: string; label: string; type: 'choix'; options: Record<string, string>; si?: (r: Reponses) => boolean }
   | { cle: string; label: string; type: 'multiple'; options: Record<string, string>; si?: (r: Reponses) => boolean }
   | { cle: string; label: string; type: 'nombre'; min: number; max: number; si?: (r: Reponses) => boolean }
-  | { cle: string; label: string; type: 'texte'; max: number; placeholder?: string; si?: (r: Reponses) => boolean }
+  | {
+      cle: string; label: string; type: 'texte'; max: number; placeholder?: string; si?: (r: Reponses) => boolean;
+      /** Précision de l'option « Autre » de cette question à choix : lue avec elle sur la fiche. */
+      precise?: string;
+    }
   | { cle: string; label: string; type: 'oui_non'; si?: (r: Reponses) => boolean };
 
 export type Reponses = Record<string, string | number | boolean | string[]>;
+
+/** Valeur de l'option « Autre » des listes de types. */
+export const AUTRE = 'autre';
+
+/** Clé de la précision qui suit l'option « Autre » d'une question à choix. */
+export const clePrecision = (cle: string) => `${cle}_autre`;
+
+/** Le champ libre « Précisez », posé seulement quand « Autre » est choisi. */
+function precisionAutre(cle: string, placeholder: string): Question {
+  return { cle: clePrecision(cle), label: 'Précisez', type: 'texte', max: 120, placeholder, precise: cle, si: (r) => r[cle] === AUTRE };
+}
 
 export const QUESTIONS: Record<Categorie, Question[]> = {
   residentiel: [
     {
       cle: 'type_logement', label: 'Type de logement', type: 'choix',
-      options: { maison: 'Maison individuelle', appartement: 'Appartement', concession: 'Concession partagée', immeuble: 'Immeuble' },
+      options: {
+        maison: 'Maison individuelle', appartement: 'Appartement', concession: 'Concession partagée', immeuble: 'Immeuble',
+        [AUTRE]: 'Autre',
+      },
     },
+    precisionAutre('type_logement', 'ex. studio, chambre en cité'),
     { cle: 'taille_menage', label: 'Nombre de personnes (ou de ménages pour une concession)', type: 'nombre', min: 1, max: 500 },
     {
       cle: 'contenant', label: 'Contenant actuel', type: 'choix',
@@ -94,10 +117,11 @@ export const QUESTIONS: Record<Categorie, Question[]> = {
     {
       cle: 'type_commerce', label: 'Type de commerce', type: 'choix',
       options: {
-        restaurant: 'Restaurant ou snack', boutique: 'Boutique ou alimentation', marche: 'Marché',
-        supermarche: 'Supermarché', boulangerie: 'Boulangerie',
+        restaurant: 'Restaurant ou snack', hotel: 'Hôtel, auberge', boutique: 'Boutique ou alimentation', marche: 'Marché',
+        supermarche: 'Supermarché', boulangerie: 'Boulangerie', [AUTRE]: 'Autre',
       },
     },
+    precisionAutre('type_commerce', 'ex. salon de coiffure, pressing'),
     {
       cle: 'dechets', label: 'Nature principale des déchets', type: 'multiple',
       options: { organiques: 'Organiques, restes de nourriture', emballages: 'Emballages (cartons, plastiques, bouteilles)', verre: 'Verre', autres: 'Autres' },
@@ -109,8 +133,9 @@ export const QUESTIONS: Record<Categorie, Question[]> = {
   entreprise: [
     {
       cle: 'secteur', label: 'Secteur d’activité', type: 'choix',
-      options: { bureaux: 'Bureaux, tertiaire', menuiserie: 'Menuiserie', garage: 'Garage, mécanique', couture: 'Couture, textile', autre: 'Autre' },
+      options: { bureaux: 'Bureaux, tertiaire', menuiserie: 'Menuiserie', garage: 'Garage, mécanique', couture: 'Couture, textile', [AUTRE]: 'Autre' },
     },
+    precisionAutre('secteur', 'ex. imprimerie, station-service'),
     {
       cle: 'dechets', label: 'Nature principale des déchets', type: 'multiple',
       options: {
@@ -122,8 +147,12 @@ export const QUESTIONS: Record<Categorie, Question[]> = {
   institution: [
     {
       cle: 'type_institution', label: 'Type d’institution', type: 'choix',
-      options: { scolaire: 'Établissement scolaire ou universitaire', sante: 'Centre de santé ou clinique', administration: 'Administration publique' },
+      options: {
+        scolaire: 'Établissement scolaire ou universitaire', sante: 'Centre de santé ou clinique', administration: 'Administration publique',
+        [AUTRE]: 'Autre',
+      },
     },
+    precisionAutre('type_institution', 'ex. lieu de culte, ONG, ambassade'),
     { cle: 'dasri', label: 'Avez-vous des DASRI (seringues, pansements sanguins…) ?', type: 'oui_non', si: (r) => r.type_institution === 'sante' },
     { cle: 'eleves', label: 'Nombre d’élèves ou d’étudiants', type: 'nombre', min: 0, max: 100000, si: (r) => r.type_institution === 'scolaire' },
     { cle: 'suspendre_vacances', label: 'Suspendre l’abonnement pendant les grandes vacances', type: 'oui_non', si: (r) => r.type_institution === 'scolaire' },
@@ -153,16 +182,24 @@ export function nettoyerReponses(categorie: Categorie, brutes: Reponses): Repons
   return propres;
 }
 
-/** Les réponses en phrases courtes, pour la fiche que lit le précollecteur. */
+/**
+ * Les réponses en phrases courtes, pour la fiche que lit le précollecteur.
+ * La précision d'un « Autre » suit son choix sur la même ligne :
+ * « Type de commerce : Autre — salon de coiffure ».
+ */
 export function resumerReponses(categorie: string, reponses: Reponses | null | undefined): string[] {
   if (!estCategorie(categorie) || !reponses) return [];
   const lignes: string[] = [];
   for (const q of QUESTIONS[categorie]) {
+    if (q.type === 'texte' && q.precise) continue;
     const v = reponses[q.cle];
     if (v == null || v === '') continue;
     let texte: string | null = null;
-    if (q.type === 'choix' && typeof v === 'string') texte = q.options[v] ?? null;
-    else if (q.type === 'multiple' && Array.isArray(v)) texte = v.map((x) => q.options[x] ?? x).join(', ');
+    if (q.type === 'choix' && typeof v === 'string') {
+      texte = q.options[v] ?? null;
+      const precision = reponses[clePrecision(q.cle)];
+      if (texte && v === AUTRE && typeof precision === 'string' && precision.trim()) texte += ` — ${precision.trim()}`;
+    } else if (q.type === 'multiple' && Array.isArray(v)) texte = v.map((x) => q.options[x] ?? x).join(', ');
     else if (q.type === 'nombre') texte = String(v);
     else if (q.type === 'texte') texte = String(v);
     else if (q.type === 'oui_non') texte = v ? 'oui' : 'non';
