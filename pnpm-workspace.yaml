@@ -17,5 +17,8 @@ overrides:
   "brace-expansion@<1.1.21": "^1.1.22"
   "js-yaml@>=4.0.0 <4.3.2": "^4.3.2"
   "postcss-selector-parser@<6.1.5": "^6.1.6"
+  # Alerte Dependabot n° 42 (GHSA-3924-r96c-gp9w, faible) : via eslint-config-next
+  # → @typescript-eslint/typescript-estree. Outil de développement seulement.
+  "minimatch@>=11.0.6 <11.0.10": "^11.0.10"
 # vite (pair de vitest, installé d'office) : déclaré dans apps/web en ^8.3.8,
 # une substitution ne s'applique pas à un pair installé d'office.
