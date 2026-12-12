@@ -122,6 +122,10 @@ test.describe('nouvel abonné : demande de devis', () => {
     await page.getByRole('button', { name: /Continuer/ }).click();
     await page.getByRole('radio', { name: '3 fois par semaine' }).check();
     await page.getByRole('checkbox', { name: 'J’ai besoin de sacs poubelles' }).check();
+    // « Autre » ouvre un champ libre (retours du 12/12/2026).
+    await expect(page.getByLabel('Précisez')).toHaveCount(0);
+    await page.getByLabel('Type de logement').selectOption({ label: 'Autre' });
+    await page.getByLabel('Précisez').fill('Studio en cité');
     await page.getByRole('button', { name: /Continuer/ }).click();
     await expect(page.getByRole('heading', { name: 'Position et précollecteur' })).toBeVisible();
     if (choisir) await page.getByRole('radio', { name: choisir }).check();
@@ -167,6 +171,7 @@ test.describe('nouvel abonné : demande de devis', () => {
       await expect(carte).toBeVisible();
       await expect(carte).toContainText('Adressée à vous');
       await expect(carte).toContainText('3 fois par semaine · sacs demandés (50 L)');
+      await expect(carte).toContainText('Type de logement : Autre — Studio en cité');
       await expect(carte).not.toContainText(/Test souscripteur/i);
       await expect(carte).not.toContainText('690000000');
       await expect(carte).not.toContainText('Portail bleu');
