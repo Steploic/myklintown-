@@ -1,11 +1,14 @@
 import Link from 'next/link';
 import { lireErreur } from '@/lib/erreur-flash';
 import { notFound } from 'next/navigation';
-import { CalendarCheck, CheckCircle2, FileText, Link2, MapPin, MessageCircle, Pencil, Printer, Receipt, ScrollText, UserCheck } from 'lucide-react';
+import { CalendarCheck, CheckCircle2, FileText, Link2, MapPin, MessageCircle, Pencil, Printer, Receipt, ScrollText, Tag, UserCheck } from 'lucide-react';
 import { PrecoShell } from '@/components/precollecteur/shell';
 import { PageHeader, Section } from '@/components/ui/blocks';
 import { ActionForm, SubmitButton } from '@/components/ui/action-form';
 import { ClientFields } from '@/components/precollecteur/client-fields';
+import { ChampEtiquette } from '@/components/etiquettes/champ-etiquette';
+import { rattacherEtiquetteAction } from '@/lib/etiquettes-actions';
+import { estCodeStock } from '@/lib/etiquettes';
 import { PaiementForm } from '@/components/precollecteur/facture-bits';
 import { RelanceButtons } from '@/components/precollecteur/relance-buttons';
 import { Preuve } from '@/components/ui/preuve';
@@ -96,6 +99,23 @@ export default async function FicheClientPage({
   const urls = await urlsPreuves(supabase, incidents.map((i) => i.media_path));
   const qr = await qrSvg(client.code);
 
+  // Étiquette du stock posée sur cette fiche (migration 20261212000036) : qui l'a posée, quand.
+  let pose: { lot: number | null; le: string; par: string } | null = null;
+  if (estCodeStock(client.code)) {
+    const { data: e } = await supabase
+      .from('etiquettes')
+      .select('rattachee_le, rattachee_par, etiquettes_lots(numero)')
+      .eq('code', client.code)
+      .maybeSingle();
+    const et = row<{ rattachee_le: string | null; rattachee_par: string | null; etiquettes_lots: { numero: number } | null }>(e);
+    if (et?.rattachee_le) {
+      const { data: agent } = et.rattachee_par
+        ? await supabase.from('employes').select('nom').eq('entreprise_id', entreprise.id).eq('user_id', et.rattachee_par).maybeSingle()
+        : { data: null };
+      pose = { lot: et.etiquettes_lots?.numero ?? null, le: et.rattachee_le, par: row<{ nom: string }>(agent)?.nom ?? 'vous' };
+    }
+  }
+
   const s = statutAbonnement(client.statut_abonnement);
   const auj = isoJour();
   // Seuls les paiements VALIDÉS règlent une facture (les espèces d'un employé attendent le gérant).
@@ -131,6 +151,16 @@ export default async function FicheClientPage({
       )}
       {erreur && (
         <p role="alert" className="mb-5 rounded-lg border border-terrain-stop/25 bg-terrain-stop/5 px-4 py-3 text-body-sm text-terrain-stop">{erreur}</p>
+      )}
+
+      {pose && client.plan_prix == null && client.statut !== 'resilie' && (
+        <section className="mb-6 rounded-xl border border-terrain-relance/30 bg-terrain-relance/5 p-5">
+          <h2 className="flex items-center gap-2"><Tag size={20} className="text-terrain-relance" /> Inscrit au portail : tarif à fixer</h2>
+          <p className="mt-1 text-body-sm text-muted-foreground">
+            Foyer inscrit par {pose.par} le {dateHeureFr(pose.le)}, avec l’étiquette du stock {client.code}. Fixez son tarif dans
+            « Modifier la fiche » : aucune facture ne part avant.
+          </p>
+        </section>
       )}
 
       {client.statut === 'demande' && (
@@ -450,9 +480,32 @@ export default async function FicheClientPage({
                 l’abonné n’a rien tenté, prévenez MyKlinTown.
               </p>
             )}
+            {pose && (
+              <p className="mt-1 text-center text-small text-muted-foreground">
+                Étiquette du stock{pose.lot != null ? ` (lot ${pose.lot})` : ''}, posée le {dateFr(pose.le)}.
+              </p>
+            )}
             <Link href={`/precollecteur/clients/${client.id}/etiquette`} className="btn-outline mt-3 w-full">
               <Printer size={16} /> Imprimer l’étiquette
             </Link>
+            {client.statut !== 'resilie' && (
+              <details className="mt-3 rounded-lg border border-border p-3">
+                <summary className="cursor-pointer text-body-sm font-semibold text-brand-ink">Coller une étiquette du stock</summary>
+                <p className="mt-2 text-small text-muted-foreground">
+                  Étiquette perdue ou abîmée, client importé sans étiquette : prenez une étiquette imprimée d’avance. Son code
+                  devient celui du foyer ; l’ancienne étiquette ne sert plus. Le compte de l’abonné reste rattaché.
+                </p>
+                <ActionForm action={rattacherEtiquetteAction} className="mt-3 space-y-3">
+                  <input type="hidden" name="client" value={client.id} />
+                  <ChampEtiquette id="etiquette-remplacement" requis />
+                  <label className="flex items-start gap-2 text-small">
+                    <input type="checkbox" name="confirme" className="mt-0.5 h-4 w-4 shrink-0 accent-[#30823A]" />
+                    <span>L’ancienne étiquette ({client.code}) ne servira plus : je la retire du portail.</span>
+                  </label>
+                  <SubmitButton variant="outline" pendingLabel="Pose…">Poser cette étiquette</SubmitButton>
+                </ActionForm>
+              </details>
+            )}
           </Section>
 
           {charte && charte.length > 0 && (

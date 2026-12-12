@@ -82,6 +82,25 @@ const avec0033 = (db) => valeur(db, `select to_regclass('public.pieces_identite'
 const avec0035 = (db) => valeur(db,
   `select pg_get_functiondef('public.pieces_manquantes(uuid)'::regprocedure) like '%cni_responsable_obligatoire%'`);
 
+/** Migration 0036 (stock d'étiquettes QR imprimées à l'avance) présente dans la base ? */
+const avec0036 = (db) => valeur(db, `select to_regclass('public.etiquettes') is not null`);
+
+/** Un code libre d'un lot (lu en superutilisateur), différent de ceux de `sauf`. */
+const codeLibre = (db, lot, sauf = []) => valeur(db,
+  `select code from public.etiquettes where lot_id = $1 and rattachee_le is null and code <> all($2::text[]) order by code limit 1`,
+  [lot, sauf]);
+
+/** Joue `fn` avec les dossiers de ces entreprises validés, puis remet leur statut. */
+async function dossiersValides(db, ents, fn) {
+  const avant = (await db.query(`select id, dossier_statut from public.entreprises where id = any($1::uuid[])`, [ents])).rows;
+  await db.query(`update public.entreprises set dossier_statut = 'valide' where id = any($1::uuid[])`, [ents]);
+  try {
+    return await fn();
+  } finally {
+    for (const e of avant) await db.query(`update public.entreprises set dossier_statut = $2 where id = $1`, [e.id, e.dossier_statut]);
+  }
+}
+
 /** Horodatage d'un nom de photo de CNI (comme l'application : millisecondes, ici rendues uniques). */
 let compteurPhotos = 0;
 const horodatage = () => `${Date.now()}${String(++compteurPhotos % 1000).padStart(3, '0')}`;
@@ -362,6 +381,17 @@ export async function preparer(db) {
   if (await avec0033(db)) {
     s.cniA = await comme(db, s.gerantA, (tx) => cniDeposee(tx, s.entA));
     s.cniEmployeA = await comme(db, s.gerantA, (tx) => cniDeposee(tx, s.entA, s.employeA));
+  }
+
+  // Stock d'étiquettes (0036) : un lot confié à A et un à B par l'équipe, un lot
+  // au stock central, un lot émis par le gérant A lui-même. Émis dossiers validés.
+  if (await avec0036(db)) {
+    await dossiersValides(db, [s.entA, s.entB], async () => {
+      s.lotA = await comme(db, s.admin, (tx) => valeur(tx, `select public.emettre_lot_etiquettes(20, $1, 'Lot du banc')`, [s.entA]));
+      s.lotB = await comme(db, s.admin, (tx) => valeur(tx, `select public.emettre_lot_etiquettes(5, $1)`, [s.entB]));
+      s.lotCentral = await comme(db, s.admin, (tx) => valeur(tx, `select public.emettre_lot_etiquettes(5)`));
+      s.lotGerantA = await comme(db, s.gerantA, (tx) => valeur(tx, `select public.emettre_lot_etiquettes(5, $1)`, [s.entA]));
+    });
   }
   return s;
 }
@@ -2194,6 +2224,181 @@ export const ATTAQUES = [
         }));
       }
       return essais.some(Boolean);
+    },
+  },
+  // ---------------------------------------------------------------------------
+  // Stock d'étiquettes QR imprimées à l'avance (0036)
+  // ---------------------------------------------------------------------------
+  {
+    id: 'etiquette-autre-lot',
+    titre: 'Le gérant A (ou son agent) pose une étiquette du lot de B, ou du stock central, sur un foyer de A',
+    async jouer(db, s) {
+      if (!(await avec0036(db))) return false;
+      const essais = [];
+      for (const lot of [s.lotB, s.lotCentral]) {
+        const code = await codeLibre(db, lot);
+        essais.push(await essaiAnnule(db, s.gerantA, async (tx) =>
+          (await valeur(tx, `select public.rattacher_etiquette($1, $2)`, [s.clientA, code])) === code));
+        essais.push(await essaiAnnule(db, s.employe, async (tx) =>
+          !!(await valeur(tx, `select public.inscrire_foyer_portail($1, $2, 'Foyer volé', '677000901')`, [s.entA, code]))));
+      }
+      return essais.some(Boolean);
+    },
+  },
+  {
+    id: 'etiquette-deux-fois',
+    titre: 'Une même étiquette du stock posée sur deux foyers (ou reposée après remplacement)',
+    async jouer(db, s) {
+      if (!(await avec0036(db))) return false;
+      const x = await codeLibre(db, s.lotA);
+      const y = await codeLibre(db, s.lotA, [x]);
+      return essaiAnnule(db, s.gerantA, async (tx) => {
+        const autre = await valeur(tx,
+          `insert into public.clients (entreprise_id, nom, telephone) values ($1, 'Foyer bis', '677000902') returning id`, [s.entA]);
+        await tx.query(`select public.rattacher_etiquette($1, $2)`, [s.clientA, x]);
+        await tx.query(`select public.rattacher_etiquette($1, $2)`, [s.clientA, y]); // x est remplacée
+        const essais = [];
+        for (const [fiche, code] of [[autre, x], [autre, y], [s.clientA, x]]) {
+          await tx.query('savepoint essai');
+          try {
+            await tx.query(`select public.rattacher_etiquette($1, $2)`, [fiche, code]);
+            essais.push(true);
+          } catch {
+            essais.push(false);
+          }
+          await tx.query('rollback to savepoint essai');
+        }
+        await devenir(tx, s.employe);
+        await tx.query('savepoint essai');
+        try {
+          await tx.query(`select public.inscrire_foyer_portail($1, $2, 'Foyer ter', '677000903')`, [s.entA, y]);
+          essais.push(true);
+        } catch {
+          essais.push(false);
+        }
+        return essais.some(Boolean);
+      });
+    },
+  },
+  {
+    id: 'etiquette-compte-abonne',
+    titre: 'Un compte abonné (ou un visiteur) émet un lot, pose une étiquette ou inscrit un foyer',
+    async jouer(db, s) {
+      if (!(await avec0036(db))) return false;
+      const code = await codeLibre(db, s.lotA);
+      const essais = [];
+      for (const qui of [s.menage, 'anon']) {
+        essais.push(await essaiAnnule(db, qui, async (tx) => (await valeur(tx, `select public.rattacher_etiquette($1, $2)`, [s.clientA, code])) === code));
+        essais.push(await essaiAnnule(db, qui, async (tx) =>
+          !!(await valeur(tx, `select public.inscrire_foyer_portail($1, $2, 'Foyer abonné', '677000904')`, [s.entA, code]))));
+        essais.push(await essaiAnnule(db, qui, async (tx) => !!(await valeur(tx, `select public.emettre_lot_etiquettes(10, $1)`, [s.entA]))));
+        essais.push(await essaiAnnule(db, qui, async (tx) => !!(await valeur(tx, `select public.emettre_lot_etiquettes(10)`))));
+      }
+      return essais.some(Boolean);
+    },
+  },
+  {
+    id: 'etiquette-agent-hors-droits',
+    titre: 'L’agent de A inscrit un foyer chez B, ou remplace l’étiquette d’une fiche',
+    async jouer(db, s) {
+      if (!(await avec0036(db))) return false;
+      const essais = [];
+      // Codes lus AVANT la transaction : PGlite n'en sert qu'une à la fois.
+      const codeB = await codeLibre(db, s.lotB);
+      essais.push(await essaiAnnule(db, s.employe, async (tx) =>
+        !!(await valeur(tx, `select public.inscrire_foyer_portail($1, $2, 'Foyer chez B', '677000905')`, [s.entB, codeB]))));
+      const code = await codeLibre(db, s.lotA);
+      essais.push(await essaiAnnule(db, s.employe, async (tx) => (await valeur(tx, `select public.rattacher_etiquette($1, $2)`, [s.clientA, code])) === code));
+      return essais.some(Boolean);
+    },
+  },
+  {
+    id: 'etiquette-code-direct',
+    titre: 'Le gérant écrit lui-même le code de la fiche (code du stock, ou autre code) sans passer par l’étiquette',
+    async jouer(db, s) {
+      if (!(await avec0036(db))) return false;
+      const code = await codeLibre(db, s.lotA);
+      const essais = [];
+      essais.push(await accepte(db, s.gerantA, `update public.clients set code = $2 where id = $1`, [s.clientA, code]));
+      essais.push(await accepte(db, s.gerantA, `update public.clients set code = 'MKT-00000001' where id = $1`, [s.clientA]));
+      essais.push(await essaiAnnule(db, s.gerantA, async (tx) =>
+        !!(await valeur(tx, `insert into public.clients (entreprise_id, nom, code) values ($1, 'Foyer direct', $2) returning id`, [s.entA, code]))));
+      // Même l'équipe MyKlinTown ne pose pas un code du stock sans l'étiquette.
+      essais.push(await accepte(db, s.admin, `update public.clients set code = $2 where id = $1`, [s.clientA, code]));
+      return essais.some(Boolean);
+    },
+  },
+  {
+    id: 'etiquette-ecriture-directe',
+    titre: 'Le gérant écrit dans le stock : code inventé, étiquette posée remise à neuf, lot repris à B ou au stock central',
+    async jouer(db, s) {
+      if (!(await avec0036(db))) return false;
+      const essais = [];
+      essais.push(await accepte(db, s.gerantA, `insert into public.etiquettes (code, lot_id) values ('MKT-GAAAAAAA', $1)`, [s.lotA]));
+      essais.push(await accepte(db, s.gerantA, `insert into public.etiquettes_lots (quantite, entreprise_id) values (1, $1)`, [s.entA]));
+      for (const lot of [s.lotB, s.lotCentral]) {
+        essais.push(await essaiAnnule(db, s.gerantA, async (tx) =>
+          (await tx.query(`update public.etiquettes_lots set entreprise_id = $2 where id = $1 returning id`, [lot, s.entA])).rows.length > 0));
+      }
+      essais.push(await essaiAnnule(db, s.gerantA, async (tx) =>
+        (await tx.query(`update public.etiquettes set rattachee_le = null, client_id = null where lot_id = $1 returning code`, [s.lotA])).rows.length > 0));
+      essais.push(await essaiAnnule(db, s.gerantA, async (tx) =>
+        (await tx.query(`delete from public.etiquettes where lot_id = $1 returning code`, [s.lotA])).rows.length > 0));
+      // Confier un lot : réservé à l'équipe MyKlinTown.
+      essais.push(await dossiersValides(db, [s.entA], () =>
+        accepte(db, s.gerantA, `select public.confier_lot_etiquettes($1, $2)`, [s.lotCentral, s.entA])));
+      return essais.some(Boolean);
+    },
+  },
+  {
+    id: 'etiquette-lecture',
+    titre: 'Le gérant B, un agent ou un abonné lisent les codes du stock de A',
+    async jouer(db, s) {
+      if (!(await avec0036(db))) return false;
+      let vus = 0;
+      for (const qui of [s.gerantB, s.employe, s.menage, 'anon']) {
+        vus += await compteComme(db, qui, `select count(*)::int from public.etiquettes where lot_id = $1`, [s.lotA]);
+        vus += await compteComme(db, qui, `select count(*)::int from public.etiquettes_lots where id = $1`, [s.lotA]);
+        vus += await compteComme(db, qui, `select count(*)::int from public.etiquettes_lots_etat where id = $1`, [s.lotA]);
+      }
+      return vus > 0;
+    },
+  },
+  {
+    id: 'etiquette-emission-hors-droits',
+    titre: 'Un gérant émet des étiquettes sans dossier validé, pour une autre entreprise, ou par millions',
+    async jouer(db, s) {
+      if (!(await avec0036(db))) return false;
+      const essais = [];
+      // B n'a pas de dossier validé ; A émet pour B.
+      essais.push(await accepte(db, s.gerantB, `select public.emettre_lot_etiquettes(10, $1)`, [s.entB]));
+      essais.push(await dossiersValides(db, [s.entA, s.entB], () =>
+        accepte(db, s.gerantA, `select public.emettre_lot_etiquettes(10, $1)`, [s.entB])));
+      // Trop d'un coup, ou au-delà de 20 000 étiquettes libres.
+      essais.push(await dossiersValides(db, [s.entA], () =>
+        essaiAnnule(db, s.gerantA, async (tx) => !!(await valeur(tx, `select public.emettre_lot_etiquettes(1000000, $1)`, [s.entA])))));
+      essais.push(await dossiersValides(db, [s.entA], () =>
+        essaiAnnule(db, s.gerantA, async (tx) => {
+          for (let i = 0; i < 4; i++) await tx.query(`select public.emettre_lot_etiquettes(5000, $1)`, [s.entA]);
+          return true;
+        })));
+      // L'équipe ne confie pas un lot à un précollecteur non vérifié.
+      essais.push(await accepte(db, s.admin, `select public.emettre_lot_etiquettes(10, $1)`, [s.entB]));
+      essais.push(await essaiAnnule(db, s.admin, async (tx) => {
+        await tx.query(`select public.confier_lot_etiquettes($1, $2)`, [s.lotCentral, s.entB]);
+        return true;
+      }));
+      return essais.some(Boolean);
+    },
+  },
+  {
+    id: 'etiquette-abonne-avant-pose',
+    titre: 'Un abonné rattache son compte avec une étiquette du stock pas encore posée',
+    async jouer(db, s) {
+      if (!(await avec0036(db))) return false;
+      const code = await codeLibre(db, s.lotA);
+      const compte = await creerCompte(db, `stock.${Date.now()}@test.cm`);
+      return essaiAnnule(db, compte, async (tx) => !!(await valeur(tx, `select public.rattacher_mon_compte($1, '677112233')`, [code])));
     },
   },
 ];
@@ -4188,6 +4393,75 @@ export const PARCOURS = [
       } finally {
         await db.query(`delete from public.employes where id = $1`, [emp]);
       }
+    },
+  },
+  {
+    id: 'etiquettes-stock',
+    titre: 'Stock d’étiquettes : lot central confié, étiquette posée à la création, remplacée, inscription au portail, compte de l’abonné rattaché',
+    async jouer(db, s) {
+      if (!(await avec0036(db))) return;
+      await dossiersValides(db, [s.entA], async () => {
+        // L'équipe émet un lot au stock central, puis le confie à A.
+        const lot = await comme(db, s.admin, (tx) => valeur(tx, `select public.emettre_lot_etiquettes(30, null, 'Imprimeur, commande 1')`));
+        const codes = (await db.query(`select code from public.etiquettes where lot_id = $1 order by code`, [lot])).rows.map((r) => r.code);
+        if (codes.length !== 30 || new Set(codes).size !== 30) throw new Error(`lot de 30 : ${codes.length} codes distincts`);
+        if (!codes.every((c) => /^MKT-[GHJKMNPQRTUVWXY][ACDEFGHJKMNPQRTUVWXY34679]{7}$/.test(c))) throw new Error('code hors format');
+        if ((await comme(db, s.gerantA, (tx) => valeur(tx, `select count(*)::int from public.etiquettes where lot_id = $1`, [lot]))) !== 0) {
+          throw new Error('le gérant voit le stock central');
+        }
+        await comme(db, s.admin, (tx) => tx.query(`select public.confier_lot_etiquettes($1, $2)`, [lot, s.entA]));
+        const vus = await comme(db, s.gerantA, (tx) => valeur(tx, `select libres from public.etiquettes_lots_etat where id = $1`, [lot]));
+        if (vus !== 30) throw new Error(`le gérant voit ${vus} étiquettes libres sur 30`);
+
+        // Le gérant crée une fiche, puis y colle une étiquette du stock.
+        const [x, y, z] = codes;
+        const fiche = await comme(db, s.gerantA, async (tx) => {
+          const id = await valeur(tx,
+            `insert into public.clients (entreprise_id, nom, telephone, tarif_fcfa) values ($1, 'Foyer du stock', '677000910', 3000) returning id`, [s.entA]);
+          if ((await valeur(tx, `select public.rattacher_etiquette($1, $2)`, [id, ` ${x.toLowerCase()} `])) !== x) throw new Error('code non rendu');
+          return id;
+        });
+        if ((await valeur(db, `select code from public.clients where id = $1`, [fiche])) !== x) throw new Error('code de la fiche inchangé');
+
+        // L'abonné rattache son compte avec le code de l'étiquette et son téléphone.
+        const abonne = await creerCompte(db, `abonne.stock.${Date.now()}@test.cm`);
+        if ((await comme(db, abonne, (tx) => valeur(tx, `select public.rattacher_mon_compte($1, '677000910')`, [x]))) !== fiche) {
+          throw new Error('rattachement de l’abonné refusé');
+        }
+
+        // Étiquette perdue : une autre la remplace ; l'abonné reste rattaché.
+        await comme(db, s.gerantA, (tx) => tx.query(`select public.rattacher_etiquette($1, $2)`, [fiche, y]));
+        const apres = (await db.query(`select code, user_id from public.clients where id = $1`, [fiche])).rows[0];
+        if (apres.code !== y || apres.user_id !== abonne) throw new Error('remplacement mal fait');
+        if (!(await valeur(db, `select retiree_le is not null from public.etiquettes where code = $1`, [x]))) throw new Error('ancienne étiquette pas retirée');
+        const etat = (await db.query(`select libres, posees, remplacees from public.etiquettes_lots_etat where id = $1`, [lot])).rows[0];
+        if (etat.libres !== 28 || etat.posees !== 1 || etat.remplacees !== 1) throw new Error(`état du lot : ${JSON.stringify(etat)}`);
+
+        // L'agent inscrit un foyer au portail : fiche sans tarif, zone déduite de la position.
+        const portail = await comme(db, s.employe, (tx) =>
+          valeur(tx, `select public.inscrire_foyer_portail($1, $2, 'Famille Portail', '+237 677 000 911', 'Nsam', 'Portail vert', 3.85, 11.5)`, [s.entA, z]));
+        const f = (await db.query(`select code, tarif_fcfa, plan_id, zone_id, statut, telephone from public.clients where id = $1`, [portail])).rows[0];
+        if (f.code !== z || f.tarif_fcfa !== null || f.plan_id !== null || f.statut !== 'actif') throw new Error(`fiche du portail : ${JSON.stringify(f)}`);
+        if (f.zone_id !== s.zone) throw new Error('zone non déduite de la position');
+        if ((await valeur(db, `select rattachee_par from public.etiquettes where code = $1`, [z])) !== s.employe) throw new Error('auteur de la pose non tracé');
+        // L'agent lit la fiche qu'il vient de créer ; le gérant fixe ensuite le tarif.
+        if ((await comme(db, s.employe, (tx) => valeur(tx, `select count(*)::int from public.clients where id = $1`, [portail]))) !== 1) {
+          throw new Error('l’agent ne voit pas la fiche');
+        }
+        await comme(db, s.gerantA, (tx) => tx.query(`update public.clients set tarif_fcfa = 2500 where id = $1`, [portail]));
+
+        // Le gérant émet aussi un lot pour lui-même et l'imprime (lecture des codes).
+        const sien = await comme(db, s.gerantA, (tx) => valeur(tx, `select public.emettre_lot_etiquettes(12, $1, 'Pour Nsam')`, [s.entA]));
+        const lus = await comme(db, s.gerantA, (tx) => valeur(tx, `select count(*)::int from public.etiquettes where lot_id = $1`, [sien]));
+        if (lus !== 12) throw new Error(`planche du gérant : ${lus} codes sur 12`);
+        if (!(await valeur(db, `select emis_par_equipe = false and confie_le is not null from public.etiquettes_lots where id = $1`, [sien]))) {
+          throw new Error('lot du gérant mal enregistré');
+        }
+
+        // Un lot entamé ne change plus de précollecteur ; un lot intact, si.
+        if (await accepte(db, s.admin, `select public.confier_lot_etiquettes($1, null)`, [lot])) throw new Error('lot entamé repris');
+        await comme(db, s.admin, (tx) => tx.query(`select public.confier_lot_etiquettes($1, null)`, [sien]));
+      });
     },
   },
 ];

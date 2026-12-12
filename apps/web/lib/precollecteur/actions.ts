@@ -6,6 +6,7 @@ import { redirect } from 'next/navigation';
 import { getSupabase, parametre, row, rows, rpc, toutesLesLignes, type Supa } from '@/lib/server';
 import { requireEntreprise } from './context';
 import { cheminInterne, normaliserNom, periodeFacture } from '@/lib/metier';
+import { erreurCodeEtiquette, lireCodeEtiquette } from '@/lib/etiquettes';
 import { CATEGORIES_CHARGES, MONTANT_MAX, lireMontant, moisValide } from '@/lib/charges';
 import { enregistrerAcceptation } from '@/lib/acceptations';
 import { estTypeDocument } from '@/lib/documents';
@@ -457,6 +458,18 @@ export async function creerClientAction(_p: ActionState, fd: FormData): Promise<
   const tarif = lireTarif(fd);
   if ('error' in tarif) return { error: tarif.error };
 
+  // Étiquette du stock collée au portail (20261212000036) : vérifiée AVANT de
+  // créer la fiche, pour ne pas laisser une fiche sans l'étiquette annoncée.
+  const etiquette = txt(fd, 'etiquette') ? lireCodeEtiquette(txt(fd, 'etiquette')) : null;
+  if (etiquette) {
+    const invalide = erreurCodeEtiquette(etiquette);
+    if (invalide) return { error: invalide };
+    const { data: e } = await supabase.from('etiquettes').select('rattachee_le').eq('code', etiquette).maybeSingle();
+    const libre = row<{ rattachee_le: string | null }>(e);
+    if (!libre) return { error: `L’étiquette ${etiquette} ne fait pas partie du stock de votre entreprise.` };
+    if (libre.rattachee_le) return { error: `L’étiquette ${etiquette} est déjà posée chez un abonné : prenez-en une autre.` };
+  }
+
   const lat = num(fd, 'lat');
   const lng = num(fd, 'lng');
   const zoneChoisie = txt(fd, 'zone_id');
@@ -481,6 +494,15 @@ export async function creerClientAction(_p: ActionState, fd: FormData): Promise<
     .single();
   if (error) return { error: erreurLisible(error.message) };
   const id = row<{ id: string }>(data)!.id;
+
+  if (etiquette) {
+    const pose = await rpc(supabase, 'rattacher_etiquette', { p_client: id, p_code: etiquette });
+    if (pose.error) {
+      // Prise entre-temps par un collègue : la fiche, toute neuve, est retirée.
+      await supabase.from('clients').delete().eq('id', id);
+      return { error: erreurLisible(pose.error.message) };
+    }
+  }
 
   // Charte et contrat remis sur papier et acceptés : tracé au nom du gérant.
   if (fd.get('charte_remise') === 'on') {

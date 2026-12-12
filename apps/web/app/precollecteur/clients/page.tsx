@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { CalendarCheck, Download, FileSpreadsheet, QrCode, Search, UserPlus, Users } from 'lucide-react';
+import { CalendarCheck, Download, FileSpreadsheet, QrCode, Search, Tag, UserPlus, Users } from 'lucide-react';
 import { cn } from '@myklintown/ui';
 import { PrecoShell } from '@/components/precollecteur/shell';
 import { EmptyState, PageHeader } from '@/components/ui/blocks';
@@ -19,6 +19,8 @@ const FILTRES = [
   { cle: 'echeance', label: 'Échéance proche' },
   { cle: 'impaye', label: 'Impayés' },
   { cle: 'demande', label: 'Demandes' },
+  // Fiches inscrites au portail par un agent (étiquette du stock) : le gérant fixe le tarif.
+  { cle: 'tarif', label: 'Tarif à fixer' },
   { cle: 'inactifs', label: 'Suspendus / résiliés' },
 ] as const;
 
@@ -32,6 +34,8 @@ function filtrer(c: ClientStatut, f: string) {
       return Number(c.nb_impayees) > 0;
     case 'demande':
       return c.statut === 'demande';
+    case 'tarif':
+      return c.plan_prix == null && c.statut !== 'resilie';
     case 'inactifs':
       return c.statut === 'suspendu' || c.statut === 'resilie';
     default:
@@ -81,6 +85,9 @@ export default async function ClientsPage({
             </Link>
             <Link href="/precollecteur/clients/planche" className="btn-outline">
               <QrCode size={16} /> Planche QR (imprimeur)
+            </Link>
+            <Link href="/precollecteur/etiquettes" className="btn-outline">
+              <Tag size={16} /> Étiquettes du stock
             </Link>
             <Link href="/precollecteur/clients/nouveau" className="btn-primary">
               <UserPlus size={16} /> Nouveau client

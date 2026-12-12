@@ -3,6 +3,7 @@ import { PrecoShell } from '@/components/precollecteur/shell';
 import { PageHeader } from '@/components/ui/blocks';
 import { ActionForm, SubmitButton } from '@/components/ui/action-form';
 import { ClientFields } from '@/components/precollecteur/client-fields';
+import { ChampEtiquette } from '@/components/etiquettes/champ-etiquette';
 import { requireEntreprise } from '@/lib/precollecteur/context';
 import { creerClientAction } from '@/lib/precollecteur/actions';
 import { rows } from '@/lib/server';
@@ -26,6 +27,9 @@ export default async function NouveauClientPage() {
       />
       <ActionForm action={creerClientAction} className="card-soft max-w-3xl p-5 sm:p-6">
         <ClientFields zones={zones} />
+        <div className="mt-5 rounded-lg border border-border p-3">
+          <ChampEtiquette aide="Facultatif. Étiquette déjà imprimée, collée au portail : scannez-la. Sans étiquette, la fiche reçoit un code, et vous imprimez son étiquette depuis la fiche." />
+        </div>
         <label className="mt-5 flex items-start gap-3 rounded-lg bg-muted/60 p-3 text-body-sm">
           <input type="checkbox" name="facturer" defaultChecked className="mt-0.5 h-5 w-5 accent-[#30823A]" />
           <span>

@@ -86,6 +86,11 @@ describe('visiteur anonyme (clé publique seule)', () => {
     ['comptes_mairie', {}],
     ['accorder_commune_mairie', { p_user: '00000000-0000-0000-0000-000000000000', p_commune: '00000000-0000-0000-0000-000000000000' }],
     ['supervise_commune', { p_commune: '00000000-0000-0000-0000-000000000000' }],
+    // Stock d'étiquettes (migration 20261212000036) : absentes avant, refusées après.
+    ['emettre_lot_etiquettes', { p_quantite: 1 }],
+    ['confier_lot_etiquettes', { p_lot: '00000000-0000-0000-0000-000000000000', p_entreprise: null }],
+    ['rattacher_etiquette', { p_client: '00000000-0000-0000-0000-000000000000', p_code: 'MKT-GAAAAAAA' }],
+    ['inscrire_foyer_portail', { p_entreprise: '00000000-0000-0000-0000-000000000000', p_code: 'MKT-GAAAAAAA', p_nom: 'x', p_telephone: '677000000' }],
   ])('ne peut pas appeler %s', async (fn, args) => {
     const { error } = await clientAnonyme().rpc(fn, args);
     expect(error).toBeTruthy();
