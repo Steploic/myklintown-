@@ -4679,6 +4679,11 @@ export const PARCOURS = [
       const abonne = await creerCompte(db, `direct.${Date.now()}@test.cm`);
       await comme(db, abonne, (tx) => tx.query(`select public.rattacher_mon_compte($1, '677000998')`, [code]));
 
+      // Une référence du jeu de démonstration n'est jamais un reçu.
+      if (await accepte(db, abonne, `select public.declarer_paiement($1, 'mtn_momo', 'demo-1234', 1000)`, [facture])) {
+        throw new Error('référence « DEMO-… » acceptée comme reçu');
+      }
+
       // « J'ai payé » depuis son espace : 2 000 FCFA par MTN, identifiant recopié avec des espaces.
       const p1 = await comme(db, abonne, (tx) =>
         valeur(tx, `select public.declarer_paiement($1, 'mtn_momo', ' mp261217.1234.x1 ', 2000)`, [facture]));
@@ -4719,6 +4724,21 @@ export const PARCOURS = [
           `insert into public.paiements_clients (facture_id, entreprise_id, client_id, montant_fcfa, methode, reference)
            values ($1, $2, $3, 3500, 'mtn_momo', 'MP261217.5555')`, [f2, s.entA, c2]);
       });
+
+      // Jeu de démonstration : les mêmes références « DEMO-… » chez chaque
+      // précollecteur (14 paiements ainsi en production le 21/12/2026).
+      for (const [gerant, ent] of [[s.gerantA, s.entA], [s.gerantB, s.entB]]) {
+        await comme(db, gerant, async (tx) => {
+          const c = await valeur(tx,
+            `insert into public.clients (entreprise_id, nom, telephone) values ($1, 'Foyer démo paiement', '677000913') returning id`, [ent]);
+          const f = await valeur(tx,
+            `insert into public.factures (entreprise_id, client_id, periode_debut, periode_fin, montant_fcfa, echeance)
+             values ($1, $2, current_date, current_date + 30, 3500, current_date + 7) returning id`, [ent, c]);
+          await tx.query(
+            `insert into public.paiements_clients (facture_id, entreprise_id, client_id, montant_fcfa, methode, reference)
+             values ($1, $2, $3, 3500, 'mtn_momo', 'DEMO-1000')`, [f, ent, c]);
+        });
+      }
 
       // Interrupteur fermé : le paiement en ligne ne se rouvre pas ; rouvert : si.
       await enLigneFerme(db, async () => {

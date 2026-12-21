@@ -28,7 +28,9 @@
 --      et trois déclarations en attente au plus par facture.
 --   4. Un identifiant de transaction ne sert qu'UNE fois par opérateur, quel
 --      que soit le précollecteur (paiements rejetés exceptés) : un même reçu
---      ne règle pas deux factures.
+--      ne règle pas deux factures. Les références « DEMO-… » du jeu de
+--      démonstration (les mêmes pour chaque entreprise) n'en sont pas : elles
+--      restent hors de cette règle, et un abonné ne peut pas en déclarer.
 --
 -- Additive et rejouable. À jouer APRÈS 20261212000036 ; « OK » sur les lignes 1
 -- à 5 du contrôle. Si un même identifiant de transaction est DÉJÀ enregistré
@@ -63,10 +65,11 @@ begin
             from public.paiements_clients
            where methode in ('mtn_momo', 'orange_money') and statut <> 'rejete'
              and char_length(public.reference_paiement_normalisee(reference)) >= 6
+             and public.reference_paiement_normalisee(reference) not like 'DEMO-%'
            group by 1, 2 having count(*) > 1) x;
   if v_doublons > 0 then
     raise exception '% identifiant(s) de transaction sont déjà enregistrés sur plusieurs paiements : corrigez-les, puis rejouez cette migration', v_doublons
-      using hint = 'Rien n''a été modifié. Les retrouver : select p.methode, p.reference, p.montant_fcfa, p.statut, p.created_at, c.nom, e.nom as precollecteur from public.paiements_clients p join public.clients c on c.id = p.client_id join public.entreprises e on e.id = p.entreprise_id where p.methode in (''mtn_momo'', ''orange_money'') and p.statut <> ''rejete'' and (p.methode, public.reference_paiement_normalisee(p.reference)) in (select methode, public.reference_paiement_normalisee(reference) from public.paiements_clients where methode in (''mtn_momo'', ''orange_money'') and statut <> ''rejete'' and char_length(public.reference_paiement_normalisee(reference)) >= 6 group by 1, 2 having count(*) > 1) order by p.reference, p.created_at;';
+      using hint = 'Rien n''a été modifié. Les retrouver : select p.methode, p.reference, p.montant_fcfa, p.statut, p.created_at, c.nom, e.nom as precollecteur from public.paiements_clients p join public.clients c on c.id = p.client_id join public.entreprises e on e.id = p.entreprise_id where p.methode in (''mtn_momo'', ''orange_money'') and p.statut <> ''rejete'' and (p.methode, public.reference_paiement_normalisee(p.reference)) in (select methode, public.reference_paiement_normalisee(reference) from public.paiements_clients where methode in (''mtn_momo'', ''orange_money'') and statut <> ''rejete'' and char_length(public.reference_paiement_normalisee(reference)) >= 6 and public.reference_paiement_normalisee(reference) not like ''DEMO-%'' group by 1, 2 having count(*) > 1) order by p.reference, p.created_at;';
   end if;
 end $$;
 
@@ -227,12 +230,15 @@ create trigger paiements_clients_colonnes_systeme before update on public.paieme
   for each row execute function public.garde_colonnes_systeme(
     'statut', 'valide_par', 'valide_at', 'montant_fcfa', 'facture_id', 'declare_par_abonne');
 
--- Un reçu MTN ou Orange ne règle qu'un paiement (en dessous de 6 caractères, ce
--- n'est pas un identifiant de transaction : notes libres des saisies anciennes).
+-- Un reçu MTN ou Orange ne règle qu'un paiement. Hors de la règle : en dessous
+-- de 6 caractères (notes libres des saisies anciennes), et les références
+-- « DEMO-… » du jeu de démonstration, les mêmes pour chaque entreprise (14
+-- paiements de Pinky Klin et PinkiePropre en production le 21/12/2026).
 create unique index if not exists paiements_clients_reference_unique
   on public.paiements_clients (methode, public.reference_paiement_normalisee(reference))
   where methode in ('mtn_momo', 'orange_money') and statut <> 'rejete'
-    and char_length(public.reference_paiement_normalisee(reference)) >= 6;
+    and char_length(public.reference_paiement_normalisee(reference)) >= 6
+    and public.reference_paiement_normalisee(reference) not like 'DEMO-%';
 
 -- Commun aux deux entrées (espace de l'abonné, lien de paiement) : personne ne
 -- l'appelle directement.
@@ -258,7 +264,7 @@ begin
   if p_methode is null or p_methode not in ('mtn_momo', 'orange_money') then
     raise exception 'Choisissez MTN Mobile Money ou Orange Money';
   end if;
-  if v_ref is null or v_ref !~ '^[A-Z0-9][A-Z0-9.-]{5,39}$' then
+  if v_ref is null or v_ref !~ '^[A-Z0-9][A-Z0-9.-]{5,39}$' or v_ref like 'DEMO-%' then
     raise exception 'Identifiant de transaction invalide : recopiez celui du SMS de confirmation (6 caractères au moins)';
   end if;
   if p_montant is null or p_montant <= 0 then
@@ -365,7 +371,7 @@ from (
   union all
   select 5, 'Un identifiant de transaction ne règle qu''un paiement',
          to_regclass('public.paiements_clients_reference_unique') is not null,
-         'MTN et Orange, paiements rejetés exceptés'
+         'MTN et Orange, paiements rejetés et références « DEMO-… » de la démonstration exceptés'
   union all
   select 6, 'Reversements encore dus (ancien modèle)', null::boolean,
          (select count(*) from public.paiements_en_ligne where statut = 'reussi') || ' paiement(s) en ligne réussi(s) au total : vérifier dans Administration → Paiements ce qui reste à reverser'

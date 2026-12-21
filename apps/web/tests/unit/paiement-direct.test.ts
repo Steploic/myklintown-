@@ -79,6 +79,9 @@ describe('identifiant de transaction', () => {
     expect(referenceValide('MP 1234 / 56')).toBe(false);
     expect(referenceValide('A'.repeat(41))).toBe(false);
     expect(referenceValide('')).toBe(false);
+    // Références du jeu de démonstration : jamais un vrai reçu.
+    expect(referenceValide('DEMO-1003')).toBe(false);
+    expect(referenceValide(' demo-1003 ')).toBe(false);
   });
 
   it('un identifiant déjà enregistré donne un message clair', () => {

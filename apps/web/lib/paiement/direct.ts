@@ -96,9 +96,13 @@ export function normaliserReference(s: string | null | undefined): string {
   return (s ?? '').replace(/\s/g, '').toUpperCase();
 }
 
-/** Même règle que la base : 6 à 40 caractères, lettres, chiffres, points et tirets. */
+/**
+ * Même règle que la base : 6 à 40 caractères, lettres, chiffres, points et
+ * tirets ; jamais une référence « DEMO-… » du jeu de démonstration.
+ */
 export function referenceValide(s: string | null | undefined): boolean {
-  return /^[A-Z0-9][A-Z0-9.-]{5,39}$/.test(normaliserReference(s));
+  const r = normaliserReference(s);
+  return /^[A-Z0-9][A-Z0-9.-]{5,39}$/.test(r) && !r.startsWith('DEMO-');
 }
 
 export const MESSAGE_DECLARATION =
