@@ -90,7 +90,15 @@ export interface ResultatDeclaration {
   error?: string;
 }
 
-/** « J'ai payé » depuis l'espace de l'abonné (sa facture seulement : contrôlé par la base). */
+/**
+ * « J'ai payé » depuis l'espace de l'abonné (sa facture seulement : contrôlé par la base).
+ *
+ * Ne revalide rien, comme `statutPaiementAction` : une revalidation redessine la
+ * page courante dans la réponse même, où la facture sans reste à payer n'a plus
+ * son bloc de paiement ; la confirmation disparaissait avant d'être lue (test
+ * navigateur instable du 21/12/2026). La mise à jour passe par
+ * `rafraichirApresPaiementAction`, une fois la confirmation affichée.
+ */
 export async function declarerPaiementAction(
   factureId: string,
   methode: string,
@@ -107,12 +115,10 @@ export async function declarerPaiementAction(
     p_montant: Math.round(montant),
   });
   if (error) return { error: messageLisible(error) };
-  revalidatePath('/citoyen', 'layout');
-  revalidatePath('/precollecteur', 'layout');
   return { ok: MESSAGE_DECLARATION };
 }
 
-/** « J'ai payé » depuis le lien de paiement envoyé par WhatsApp, sans compte : le jeton désigne la facture. */
+/** « J'ai payé » depuis le lien de paiement envoyé par WhatsApp, sans compte : le jeton désigne la facture (même remarque). */
 export async function declarerPaiementParLienAction(
   jeton: string,
   methode: string,
@@ -128,7 +134,6 @@ export async function declarerPaiementParLienAction(
     p_montant: Math.round(montant),
   });
   if (error) return { error: messageLisible(error) };
-  revalidatePath('/precollecteur', 'layout');
   return { ok: MESSAGE_DECLARATION };
 }
 

@@ -1,6 +1,6 @@
 'use client';
 
-import { useId, useState, useTransition } from 'react';
+import { useEffect, useId, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { AlertCircle, Check, CheckCircle2, Copy, Loader2, Phone, Send } from 'lucide-react';
 import { cn } from '@myklintown/ui';
@@ -13,8 +13,15 @@ import {
   type MethodeMobile,
   type MoyenEncaissement,
 } from '@/lib/paiement/direct';
-import type { ResultatDeclaration } from '@/lib/paiement/actions';
+import { rafraichirApresPaiementAction, type ResultatDeclaration } from '@/lib/paiement/actions';
 import { estPanneReseau, fcfa, MESSAGE_HORS_LIGNE } from '@/lib/format';
+
+/**
+ * Durée d'affichage de la confirmation avant la mise à jour de la page : la
+ * page mise à jour n'a plus ce bloc (facture sans reste à payer), comme pour
+ * le paiement en ligne (paiement-mobile.tsx).
+ */
+const CONFIRMATION_MS = 5_000;
 
 /**
  * Paiement direct au précollecteur : l'argent va de l'abonné au précollecteur,
@@ -76,9 +83,20 @@ export function PaiementDirect({
       }
       if (r.error) return setErreur(r.error);
       setFait(r.ok ?? 'Paiement déclaré.');
-      router.refresh();
     });
   };
+
+  // Confirmation lue : les pages se mettent à jour (la courante comprise).
+  useEffect(() => {
+    if (!fait) return;
+    const t = setTimeout(() => {
+      rafraichirApresPaiementAction().then(
+        () => router.refresh(),
+        () => router.refresh(),
+      );
+    }, CONFIRMATION_MS);
+    return () => clearTimeout(t);
+  }, [fait, router]);
 
   if (fait) {
     return (
