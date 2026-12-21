@@ -7,6 +7,7 @@ import { getSupabase, row, rpc, utilisateurCourant } from '@/lib/server';
 import { clientService } from '@/lib/supabase-service';
 import { actualiserPaiement, demarrerPaiement, PAIEMENT_INDISPONIBLE, paiementEnLigneDisponible } from './service';
 import { DOSSIER_A_VALIDER, precollecteurVerifie, type Canal, type StatutPaiementEnLigne } from './regles';
+import { MESSAGE_DECLARATION } from './direct';
 import type { ActionState } from '@/lib/types';
 import { messageLisible } from '@/lib/format';
 
@@ -76,6 +77,91 @@ export async function statutPaiementAction(reference: string): Promise<{ statut:
   // Action publique : le fournisseur n'est interrogé que toutes les 2 s au plus pour un même paiement.
   const r = await actualiserPaiement(reference, { limiter: true });
   return r ? { statut: r.statut, message: r.message } : { statut: 'echoue', message: 'Paiement introuvable.' };
+}
+
+// -----------------------------------------------------------------------------
+// Paiement direct au précollecteur (migration 20261217000037) : l'abonné paie
+// sur le code marchand ou le numéro du précollecteur, puis déclare « J'ai payé »
+// avec l'identifiant du SMS. Le gérant valide quand l'argent est arrivé.
+// -----------------------------------------------------------------------------
+
+export interface ResultatDeclaration {
+  ok?: string;
+  error?: string;
+}
+
+/**
+ * « J'ai payé » depuis l'espace de l'abonné (sa facture seulement : contrôlé par la base).
+ *
+ * Ne revalide rien, comme `statutPaiementAction` : une revalidation redessine la
+ * page courante dans la réponse même, où la facture sans reste à payer n'a plus
+ * son bloc de paiement ; la confirmation disparaissait avant d'être lue (test
+ * navigateur instable du 21/12/2026). La mise à jour passe par
+ * `rafraichirApresPaiementAction`, une fois la confirmation affichée.
+ */
+export async function declarerPaiementAction(
+  factureId: string,
+  methode: string,
+  reference: string,
+  montant: number,
+): Promise<ResultatDeclaration> {
+  const supabase = await getSupabase();
+  const user = await utilisateurCourant(supabase);
+  if (!user) return { error: 'Session expirée : reconnectez-vous.' };
+  const { error } = await rpc(supabase, 'declarer_paiement', {
+    p_facture: factureId,
+    p_methode: methode,
+    p_reference: reference,
+    p_montant: Math.round(montant),
+  });
+  if (error) return { error: messageLisible(error) };
+  return { ok: MESSAGE_DECLARATION };
+}
+
+/** « J'ai payé » depuis le lien de paiement envoyé par WhatsApp, sans compte : le jeton désigne la facture (même remarque). */
+export async function declarerPaiementParLienAction(
+  jeton: string,
+  methode: string,
+  reference: string,
+  montant: number,
+): Promise<ResultatDeclaration> {
+  const admin = clientService();
+  if (!admin) return { error: 'Service momentanément indisponible : réessayez plus tard.' };
+  const { error } = await rpc(admin, 'declarer_paiement_par_lien', {
+    p_jeton: jeton,
+    p_methode: methode,
+    p_reference: reference,
+    p_montant: Math.round(montant),
+  });
+  if (error) return { error: messageLisible(error) };
+  return { ok: MESSAGE_DECLARATION };
+}
+
+const PAGE_MOYENS = '/precollecteur/moyens-paiement';
+
+/** Le gérant fixe (ou remplace) son code marchand ou son numéro, pour un opérateur. */
+export async function definirMoyenEncaissementAction(_p: ActionState, fd: FormData): Promise<ActionState> {
+  const supabase = await getSupabase();
+  const { error } = await rpc(supabase, 'definir_moyen_encaissement', {
+    p_operateur: String(fd.get('operateur') ?? ''),
+    p_type: String(fd.get('type') ?? ''),
+    p_valeur: String(fd.get('valeur') ?? ''),
+    p_titulaire: String(fd.get('titulaire') ?? ''),
+  });
+  if (error) return { error: messageLisible(error) };
+  revalidatePath(PAGE_MOYENS);
+  revalidatePath('/citoyen', 'layout');
+  return { ok: 'Enregistré : vos abonnés voient ce moyen de paiement sur leurs factures.' };
+}
+
+/** Le gérant retire le moyen d'un opérateur. */
+export async function retirerMoyenEncaissementAction(_p: ActionState, fd: FormData): Promise<ActionState> {
+  const supabase = await getSupabase();
+  const { error } = await rpc(supabase, 'retirer_moyen_encaissement', { p_operateur: String(fd.get('operateur') ?? '') });
+  if (error) return { error: messageLisible(error) };
+  revalidatePath(PAGE_MOYENS);
+  revalidatePath('/citoyen', 'layout');
+  return { ok: 'Retiré.' };
 }
 
 /** Après un paiement réussi : espaces du ménage, du précollecteur et de l'employé à jour (page courante comprise). */

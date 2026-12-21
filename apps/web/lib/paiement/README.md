@@ -1,4 +1,35 @@
-# Paiements MyKlinTown (Notch Pay)
+# Paiements MyKlinTown
+
+## Depuis le 17/12/2026 : paiement direct au précollecteur
+
+Décision de l'équipe : l'argent des abonnés **ne passe plus par MyKlinTown**. Migration
+`20261217000037_paiement_direct.sql`, règles dans `direct.ts`, écran `components/paiement/paiement-direct.tsx`.
+
+```
+Abonné ──MoMo / OM (code USSD prérempli)──▶ Précollecteur (son code marchand ou son numéro)
+   └── « J'ai payé » + identifiant du SMS ──▶ MyKlinTown (à valider) ──▶ le gérant valide
+```
+
+- Le gérant indique ses moyens dans **Moyens de paiement** (`/precollecteur/moyens-paiement`) :
+  un par opérateur, code marchand ou numéro, nom affiché au payeur (table `moyens_encaissement`,
+  écrite seulement par `definir_moyen_encaissement` et `retirer_moyen_encaissement`, gérant seul).
+- L'abonné paie depuis « Mes factures » ou depuis le lien de paiement (sans compte). Codes relevés le
+  17/12/2026 sur les pages officielles : MTN `*126*4*CODE*MONTANT#`, Orange OM Asso `#150*11#`.
+  Vers un simple numéro, le menu de l'opérateur (`*126#`, `#150#`). L'iPhone ne compose pas un lien
+  `tel:` avec `*` ou `#` : le code est affiché avec « Copier ».
+- « J'ai payé » : `declarer_paiement` (abonné connecté) ou `declarer_paiement_par_lien` (clé service).
+  Paiement « à valider », jamais au-delà du reste dû, trois en attente au plus par facture.
+  Le gérant le valide dans Factures & relances (`valider_paiement`).
+- Un identifiant de transaction ne règle qu'un paiement par opérateur (`paiements_clients_reference_unique`).
+- La part de MyKlinTown (10 % de tous les paiements validés, espèces comprises) et les versements
+  du précollecteur viennent dans la PR suivante (migration 0038).
+
+Le paiement en ligne ci-dessous est **fermé à tous** par l'interrupteur `paiement_en_ligne_ouvert`
+(0) : aucune entreprise ne se rouvre, aucune demande en ligne n'est créée. Le code est gardé ; les
+paiements déjà lancés et les reversements dus continuent. Les tests de l'ancien paiement rouvrent
+l'interrupteur le temps de leur exécution (`interrupteurPaiementEnLigne`, et `preparer()` du banc).
+
+## Avant le 17/12/2026 : paiement en ligne (Notch Pay)
 
 L'argent des abonnés arrive sur **le compte Notch Pay de MyKlinTown** (Notch Pay a supprimé les
 comptes connectés le 26/10/2026). MyKlinTown le **reverse** ensuite à chaque précollecteur,

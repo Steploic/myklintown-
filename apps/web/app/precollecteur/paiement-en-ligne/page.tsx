@@ -42,8 +42,10 @@ export default async function PaiementEnLignePage({ searchParams }: { searchPara
   const disponible = paiementEnLigneDisponible();
   const statut = entreprise.paiement_statut ?? 'inactif';
   const verifie = precollecteurVerifie(entreprise);
-  const [taux, tx, delai, so, co, rv] = await Promise.all([
+  const [taux, ouvert, tx, delai, so, co, rv] = await Promise.all([
     parametre(supabase, 'commission_taux', 0.1),
+    // Interrupteur de la migration 20261217000037 : absent (avant elle), le paiement en ligne reste ouvert.
+    parametre(supabase, 'paiement_en_ligne_ouvert', 1),
     supabase
       .from('paiements_en_ligne')
       .select('id, created_at, montant_fcfa, commission_fcfa, a_rembourser_fcfa, canal, origine, statut, message, clients(nom)')
@@ -95,7 +97,18 @@ export default async function PaiementEnLignePage({ searchParams }: { searchPara
         <p role="alert" className="mb-4 rounded-md border border-terrain-stop/25 bg-terrain-stop/5 px-3 py-2 text-body-sm text-terrain-stop">{erreur}</p>
       )}
 
-      {!disponible ? (
+      {!ouvert && statut !== 'actif' ? (
+        <section className="card-soft mb-6 p-5 sm:p-6">
+          <p className="flex items-center gap-2 text-h2-sm font-semibold text-brand-ink"><Wallet size={20} /> Paiement en ligne fermé</p>
+          <p className="mt-2 text-body-sm text-muted-foreground">
+            Depuis le 17/12/2026, vos abonnés vous paient directement par Mobile Money, sur votre code marchand ou votre numéro :
+            l’argent arrive chez vous, sans passer par MyKlinTown. Les paiements en ligne déjà reçus et leurs reversements restent ci-dessous.
+          </p>
+          <Link href="/precollecteur/moyens-paiement" className="btn-primary mt-4">
+            <Smartphone size={16} /> Indiquer mes moyens de paiement
+          </Link>
+        </section>
+      ) : !disponible ? (
         <div className="card-soft mb-6">
           <EmptyState
             icon={Wallet}

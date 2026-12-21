@@ -179,8 +179,10 @@ export interface Paiement {
   methode: string;
   reference: string | null;
   encaisse_par: string | null;
-  /** Espèces reçues par un employé : « a_valider » jusqu'à la validation du gérant. */
+  /** Espèces reçues par un employé, ou Mobile Money déclaré par l'abonné : « a_valider » jusqu'à la validation du gérant. */
   statut?: 'valide' | 'a_valider' | 'rejete';
+  /** « J'ai payé » de l'abonné (paiement direct, migration 20261217000037). */
+  declare_par_abonne?: boolean;
   created_at: string;
 }
 

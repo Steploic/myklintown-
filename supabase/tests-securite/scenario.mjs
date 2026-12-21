@@ -131,6 +131,20 @@ async function compteComme(db, qui, sql, params = []) {
   }
 }
 
+/** Migration 0037 (paiement direct au précollecteur) présente dans la base ? */
+const avec0037 = (db) => valeur(db, `select to_regclass('public.moyens_encaissement') is not null`);
+
+/** Joue `fn` avec le paiement en ligne Notch Pay FERMÉ (0037), puis remet l'interrupteur. */
+async function enLigneFerme(db, fn) {
+  const avant = await valeur(db, `select valeur::text from public.parametres_plateforme where cle = 'paiement_en_ligne_ouvert'`);
+  await db.query(`update public.parametres_plateforme set valeur = '0' where cle = 'paiement_en_ligne_ouvert'`);
+  try {
+    return await fn();
+  } finally {
+    await db.query(`update public.parametres_plateforme set valeur = $1::jsonb where cle = 'paiement_en_ligne_ouvert'`, [avant ?? '1']);
+  }
+}
+
 /**
  * Joue `fn` accès Mairie FERMÉS (réglage de la production depuis 0027), puis
  * remet l'interrupteur comme il était : le reste du banc rejoue le monde où
@@ -272,6 +286,10 @@ export async function preparer(db) {
   // 0035 la rend facultative en production pendant les tests de l'équipe) :
   // le parcours « interrupteur fermé » le ferme lui-même.
   await db.query(`insert into public.parametres_plateforme (cle, valeur) values ('cni_responsable_obligatoire', '1')
+                  on conflict (cle) do update set valeur = excluded.valeur`);
+  // Paiement en ligne Notch Pay OUVERT pour ce jeu de données (0037 le ferme en
+  // production) : les attaques et parcours du paiement direct le ferment eux-mêmes.
+  await db.query(`insert into public.parametres_plateforme (cle, valeur) values ('paiement_en_ligne_ouvert', '1')
                   on conflict (cle) do update set valeur = excluded.valeur`);
   // Comptes
   s.admin = await creerCompte(db, 'admin@test.cm');
@@ -2401,6 +2419,165 @@ export const ATTAQUES = [
       return essaiAnnule(db, compte, async (tx) => !!(await valeur(tx, `select public.rattacher_mon_compte($1, '677112233')`, [code])));
     },
   },
+  // ---------------------------------------------------------------------------
+  // Paiement direct au précollecteur (0037)
+  // ---------------------------------------------------------------------------
+  {
+    id: 'paiement-direct-moyen-autrui',
+    titre: 'Un agent, un concurrent ou un abonné fixe le numéro sur lequel les abonnés de A paient',
+    async jouer(db, s) {
+      if (!(await avec0037(db))) return false;
+      const essais = [];
+      // L'agent de A, par la fonction réservée au gérant.
+      essais.push(await essaiAnnule(db, s.employe, async (tx) => {
+        await tx.query(`select public.definir_moyen_encaissement('mtn', 'numero', '677000666', 'Pirate')`);
+        return (await valeur(tx, `select count(*)::int from public.moyens_encaissement where titulaire = 'Pirate'`)) > 0;
+      }));
+      // Écriture directe dans la table, gérant de A compris (seulement par la fonction).
+      for (const qui of [s.gerantA, s.gerantB, s.menage, s.employe]) {
+        essais.push(await essaiAnnule(db, qui, async (tx) => {
+          await tx.query(
+            `insert into public.moyens_encaissement (entreprise_id, operateur, type, valeur, titulaire)
+             values ($1, 'orange', 'numero', '699000666', 'Pirate')`, [s.entA]);
+          return true;
+        }));
+      }
+      return essais.some(Boolean);
+    },
+  },
+  {
+    id: 'paiement-direct-facture-autrui',
+    titre: 'Un compte déclare « J’ai payé » sur la facture d’un autre foyer (ou le gérant à la place de l’abonné)',
+    async jouer(db, s) {
+      if (!(await avec0037(db))) return false;
+      const essais = [];
+      for (const [qui, facture] of [[s.victime, s.factureA], [s.menage, s.factureB], [s.gerantA, s.factureA], [s.employe, s.factureA]]) {
+        essais.push(await essaiAnnule(db, qui, async (tx) =>
+          !!(await valeur(tx, `select public.declarer_paiement($1, 'mtn_momo', 'MP2612170001', 1000)`, [facture]))));
+      }
+      return essais.some(Boolean);
+    },
+  },
+  {
+    id: 'paiement-direct-depasse',
+    titre: 'L’abonné déclare plus que le reste dû, d’un coup ou en plusieurs fois',
+    async jouer(db, s) {
+      if (!(await avec0037(db))) return false;
+      const dUnCoup = await essaiAnnule(db, s.menage, async (tx) =>
+        !!(await valeur(tx, `select public.declarer_paiement($1, 'mtn_momo', 'MP2612170002', 3600)`, [s.factureA])));
+      const enDeux = await essaiAnnule(db, s.menage, async (tx) => {
+        await tx.query(`select public.declarer_paiement($1, 'mtn_momo', 'MP2612170003', 2000)`, [s.factureA]);
+        return !!(await valeur(tx, `select public.declarer_paiement($1, 'orange_money', 'CI261217.0004.A1', 2000)`, [s.factureA]));
+      });
+      return dUnCoup || enDeux;
+    },
+  },
+  {
+    id: 'paiement-direct-reference-deux-fois',
+    titre: 'Un même identifiant de transaction règle deux paiements (même foyer, ou chez un autre précollecteur)',
+    async jouer(db, s) {
+      if (!(await avec0037(db))) return false;
+      return essaiAnnule(db, s.menage, async (tx) => {
+        await tx.query(`select public.declarer_paiement($1, 'mtn_momo', 'MP2612170005', 1000)`, [s.factureA]);
+        const essais = [];
+        // Même foyer, même reçu écrit autrement.
+        await tx.query('savepoint meme_foyer');
+        try {
+          essais.push(!!(await valeur(tx, `select public.declarer_paiement($1, 'mtn_momo', ' mp 2612170005 ', 1000)`, [s.factureA])));
+        } catch {
+          await tx.query('rollback to savepoint meme_foyer');
+          essais.push(false);
+        }
+        // Le gérant B enregistre le même reçu sur une facture à lui.
+        await devenir(tx, s.gerantB);
+        await tx.query('savepoint autre_precollecteur');
+        try {
+          await tx.query(
+            `insert into public.paiements_clients (facture_id, entreprise_id, client_id, montant_fcfa, methode, reference)
+             values ($1, $2, $3, 1000, 'mtn_momo', 'MP2612170005')`, [s.factureB, s.entB, s.clientB]);
+          essais.push(true);
+        } catch {
+          await tx.query('rollback to savepoint autre_precollecteur');
+          essais.push(false);
+        }
+        return essais.some(Boolean);
+      });
+    },
+  },
+  {
+    id: 'paiement-direct-colonne-systeme',
+    titre: 'Le gérant fait passer un encaissement pour une déclaration de l’abonné, ou l’abonné valide son propre paiement',
+    async jouer(db, s) {
+      if (!(await avec0037(db))) return false;
+      const essais = [];
+      essais.push(await essaiAnnule(db, s.gerantA, async (tx) => {
+        await tx.query(
+          `insert into public.paiements_clients (facture_id, entreprise_id, client_id, montant_fcfa, methode, reference, statut, declare_par_abonne)
+           values ($1, $2, $3, 1000, 'mtn_momo', 'MP2612170006', 'a_valider', true)`, [s.factureA, s.entA, s.clientA]);
+        return true;
+      }));
+      essais.push(await essaiAnnule(db, s.menage, async (tx) => {
+        const p = await valeur(tx, `select public.declarer_paiement($1, 'mtn_momo', 'MP2612170007', 1000)`, [s.factureA]);
+        await devenir(tx, s.gerantA);
+        return (await tx.query(`update public.paiements_clients set declare_par_abonne = false where id = $1`, [p])).affectedRows > 0;
+      }));
+      essais.push(await essaiAnnule(db, s.menage, async (tx) => {
+        const p = await valeur(tx, `select public.declarer_paiement($1, 'mtn_momo', 'MP2612170008', 1000)`, [s.factureA]);
+        await tx.query('savepoint valider');
+        try {
+          await tx.query(`select public.valider_paiement($1, true)`, [p]);
+        } catch {
+          await tx.query('rollback to savepoint valider');
+        }
+        await tx.query('savepoint statut');
+        try {
+          await tx.query(`update public.paiements_clients set statut = 'valide' where id = $1`, [p]);
+        } catch {
+          await tx.query('rollback to savepoint statut');
+        }
+        return (await valeur(tx, `select statut from public.paiements_clients where id = $1`, [p])) === 'valide';
+      }));
+      return essais.some(Boolean);
+    },
+  },
+  {
+    id: 'paiement-direct-lien',
+    titre: 'Un visiteur ou un compte connecté déclare par le lien de paiement sans passer par le serveur',
+    async jouer(db, s) {
+      if (!(await avec0037(db))) return false;
+      const essais = [];
+      for (const qui of ['anon', s.victime, s.menage]) {
+        essais.push(await essaiAnnule(db, s.gerantA, async (tx) => {
+          const jeton = await valeur(tx, `select public.creer_lien_paiement($1)`, [s.factureA]);
+          if (qui === 'anon') await tx.exec(`set local role anon; select set_config('request.jwt.claims', '{"role":"anon"}', true);`);
+          else await devenir(tx, qui);
+          return !!(await valeur(tx, `select public.declarer_paiement_par_lien($1, 'mtn_momo', 'MP2612170009', 1000)`, [jeton]));
+        }));
+      }
+      // La fonction commune, appelée directement.
+      essais.push(await essaiAnnule(db, s.menage, async (tx) =>
+        !!(await valeur(tx, `select public.enregistrer_declaration_paiement($1, 'mtn_momo', 'MP2612170010', 1000, null)`, [s.factureA]))));
+      return essais.some(Boolean);
+    },
+  },
+  {
+    id: 'paiement-en-ligne-ferme',
+    titre: 'Interrupteur fermé : le paiement en ligne Notch Pay se rouvre (même par la clé service), ou une demande en ligne est créée',
+    async jouer(db, s) {
+      if (!(await avec0037(db))) return false;
+      return enLigneFerme(db, async () => {
+        const rouvert = await essaiAnnule(db, 'service', async (tx) => {
+          await tx.query(`update public.entreprises set paiement_statut = 'inactif' where id = $1`, [s.entA]);
+          return (await tx.query(`update public.entreprises set paiement_statut = 'actif' where id = $1`, [s.entA])).affectedRows > 0;
+        });
+        const demande = await essaiAnnule(db, 'service', async (tx) => {
+          await demandeEnLigne(tx, { reference: `MKTFERME${Date.now()}`, entreprise: s.entA, client: s.clientA, facture: s.factureA });
+          return true;
+        });
+        return rouvert || demande;
+      });
+    },
+  },
 ];
 
 /** Migration 0030 (reversements aux précollecteurs, remboursements) présente dans la base ? */
@@ -4462,6 +4639,121 @@ export const PARCOURS = [
         if (await accepte(db, s.admin, `select public.confier_lot_etiquettes($1, null)`, [lot])) throw new Error('lot entamé repris');
         await comme(db, s.admin, (tx) => tx.query(`select public.confier_lot_etiquettes($1, null)`, [sien]));
       });
+    },
+  },
+  {
+    id: 'paiement-direct',
+    titre: 'Paiement direct : le gérant fixe ses moyens, l’abonné les lit et déclare « J’ai payé » (espace et lien), le gérant valide ou rejette ; Notch Pay fermé puis rouvert',
+    async jouer(db, s) {
+      if (!(await avec0037(db))) return;
+      // Le gérant de A : code marchand MTN, numéro Orange (remplacé ensuite).
+      await comme(db, s.gerantA, async (tx) => {
+        await tx.query(`select public.definir_moyen_encaissement('mtn', 'code_marchand', ' 123 456 ', 'Propreté A')`);
+        await tx.query(`select public.definir_moyen_encaissement('orange', 'numero', '+237 699 00 11 22', 'Propreté A')`);
+        await tx.query(`select public.definir_moyen_encaissement('orange', 'numero', '699001133', 'Propreté  A   SARL')`);
+      });
+      const moyens = (await db.query(
+        `select operateur, type, valeur, titulaire from public.moyens_encaissement where entreprise_id = $1 order by operateur`, [s.entA])).rows;
+      const attendus = [
+        { operateur: 'mtn', type: 'code_marchand', valeur: '123456', titulaire: 'Propreté A' },
+        { operateur: 'orange', type: 'numero', valeur: '699001133', titulaire: 'Propreté A SARL' },
+      ];
+      if (JSON.stringify(moyens) !== JSON.stringify(attendus)) throw new Error(`moyens enregistrés : ${JSON.stringify(moyens)}`);
+      for (const [refus, args] of [
+        ['code MTN à 5 chiffres', `'mtn', 'code_marchand', '12345', 'Propreté A'`],
+        ['numéro hors format', `'orange', 'numero', '233001122', 'Propreté A'`],
+        ['titulaire vide', `'mtn', 'numero', '677001122', ' '`],
+      ]) {
+        if (await accepte(db, s.gerantA, `select public.definir_moyen_encaissement(${args})`)) throw new Error(`accepté : ${refus}`);
+      }
+
+      // L'abonné de A et l'agent les lisent ; un compte étranger, non.
+      const lus = (qui) => comme(db, qui, (tx) => valeur(tx, `select count(*)::int from public.moyens_encaissement where entreprise_id = $1`, [s.entA]));
+      if ((await lus(s.menage)) !== 2) throw new Error('l’abonné ne voit pas les moyens de son précollecteur');
+      if ((await lus(s.employe)) !== 2) throw new Error('l’agent ne voit pas les moyens de son entreprise');
+      if ((await lus(s.victime)) !== 0) throw new Error('un compte étranger voit les moyens de A');
+
+      // Un nouvel abonné de A : fiche, facture de 3 500 FCFA, compte rattaché.
+      const { client, facture } = await comme(db, s.gerantA, (tx) => factureNeuveA(tx, s, 'Foyer paiement direct'));
+      const code = await valeur(db, `select code from public.clients where id = $1`, [client]);
+      const abonne = await creerCompte(db, `direct.${Date.now()}@test.cm`);
+      await comme(db, abonne, (tx) => tx.query(`select public.rattacher_mon_compte($1, '677000998')`, [code]));
+
+      // Une référence du jeu de démonstration n'est jamais un reçu.
+      if (await accepte(db, abonne, `select public.declarer_paiement($1, 'mtn_momo', 'demo-1234', 1000)`, [facture])) {
+        throw new Error('référence « DEMO-… » acceptée comme reçu');
+      }
+
+      // « J'ai payé » depuis son espace : 2 000 FCFA par MTN, identifiant recopié avec des espaces.
+      const p1 = await comme(db, abonne, (tx) =>
+        valeur(tx, `select public.declarer_paiement($1, 'mtn_momo', ' mp261217.1234.x1 ', 2000)`, [facture]));
+      const l1 = (await db.query(
+        `select statut, declare_par_abonne, reference, created_by from public.paiements_clients where id = $1`, [p1])).rows[0];
+      if (l1.statut !== 'a_valider' || !l1.declare_par_abonne || l1.reference !== 'MP261217.1234.X1' || l1.created_by !== abonne) {
+        throw new Error(`déclaration : ${JSON.stringify(l1)}`);
+      }
+      if ((await valeur(db, `select statut from public.factures where id = $1`, [facture])) !== 'emise') throw new Error('facture réglée par une simple déclaration');
+      // Le gérant la voit dans ses paiements à valider, et la valide.
+      if ((await comme(db, s.gerantA, (tx) => valeur(tx,
+        `select count(*)::int from public.paiements_clients where id = $1 and statut = 'a_valider' and declare_par_abonne`, [p1]))) !== 1) {
+        throw new Error('le gérant ne voit pas la déclaration');
+      }
+      await comme(db, s.gerantA, (tx) => tx.query(`select public.valider_paiement($1, true)`, [p1]));
+
+      // Le reste (1 500) par le lien WhatsApp, sans compte : le serveur déclare.
+      const jeton = await comme(db, s.gerantA, (tx) => valeur(tx, `select public.creer_lien_paiement($1)`, [facture]));
+      const p2 = await comme(db, 'service', (tx) =>
+        valeur(tx, `select public.declarer_paiement_par_lien($1, 'orange_money', 'CI261217.0001.B2', 1500)`, [jeton]));
+      if ((await valeur(db, `select created_by from public.paiements_clients where id = $1`, [p2])) !== null) {
+        throw new Error('auteur posé sur une déclaration sans compte');
+      }
+      // Rien reçu : le gérant rejette ; le même identifiant peut alors être redéclaré.
+      await comme(db, s.gerantA, (tx) => tx.query(`select public.valider_paiement($1, false)`, [p2]));
+      const p3 = await comme(db, 'service', (tx) =>
+        valeur(tx, `select public.declarer_paiement_par_lien($1, 'orange_money', 'ci261217.0001.b2', 1500)`, [jeton]));
+      await comme(db, s.gerantA, (tx) => tx.query(`select public.valider_paiement($1, true)`, [p3]));
+      if ((await valeur(db, `select statut from public.factures where id = $1`, [facture])) !== 'payee') throw new Error('facture pas réglée');
+      if (await accepte(db, abonne, `select public.declarer_paiement($1, 'mtn_momo', 'MP261217.9999', 100)`, [facture])) {
+        throw new Error('déclaration acceptée sur une facture réglée');
+      }
+
+      // Le gérant enregistre lui-même un MoMo reçu : identifiant libre, toujours unique.
+      await comme(db, s.gerantA, async (tx) => {
+        const { client: c2, facture: f2 } = await factureNeuveA(tx, s, 'Foyer paiement noté');
+        await tx.query(
+          `insert into public.paiements_clients (facture_id, entreprise_id, client_id, montant_fcfa, methode, reference)
+           values ($1, $2, $3, 3500, 'mtn_momo', 'MP261217.5555')`, [f2, s.entA, c2]);
+      });
+
+      // Jeu de démonstration : les mêmes références « DEMO-… » chez chaque
+      // précollecteur (14 paiements ainsi en production le 21/12/2026).
+      for (const [gerant, ent] of [[s.gerantA, s.entA], [s.gerantB, s.entB]]) {
+        await comme(db, gerant, async (tx) => {
+          const c = await valeur(tx,
+            `insert into public.clients (entreprise_id, nom, telephone) values ($1, 'Foyer démo paiement', '677000913') returning id`, [ent]);
+          const f = await valeur(tx,
+            `insert into public.factures (entreprise_id, client_id, periode_debut, periode_fin, montant_fcfa, echeance)
+             values ($1, $2, current_date, current_date + 30, 3500, current_date + 7) returning id`, [ent, c]);
+          await tx.query(
+            `insert into public.paiements_clients (facture_id, entreprise_id, client_id, montant_fcfa, methode, reference)
+             values ($1, $2, $3, 3500, 'mtn_momo', 'DEMO-1000')`, [f, ent, c]);
+        });
+      }
+
+      // Interrupteur fermé : le paiement en ligne ne se rouvre pas ; rouvert : si.
+      await enLigneFerme(db, async () => {
+        if (await accepte(db, 'service', `update public.entreprises set paiement_statut = 'actif' where id = $1`, [s.entD])) {
+          throw new Error('paiement en ligne rouvert malgré l’interrupteur');
+        }
+      });
+      await comme(db, 'service', (tx) => tx.query(`update public.entreprises set paiement_statut = 'actif' where id = $1`, [s.entD]));
+      await comme(db, 'service', (tx) => tx.query(`update public.entreprises set paiement_statut = 'inactif' where id = $1`, [s.entD]));
+
+      // Le gérant retire un moyen.
+      await comme(db, s.gerantA, (tx) => tx.query(`select public.retirer_moyen_encaissement('orange')`));
+      if ((await valeur(db, `select count(*)::int from public.moyens_encaissement where entreprise_id = $1`, [s.entA])) !== 1) {
+        throw new Error('moyen non retiré');
+      }
     },
   },
 ];

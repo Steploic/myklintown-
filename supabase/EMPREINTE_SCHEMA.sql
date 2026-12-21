@@ -17,9 +17,9 @@
 --     des écarts : elles servent à l'analyse.
 --
 -- Fichier GÉNÉRÉ par supabase/tests-securite/empreinte.mjs à partir des
--- migrations du dépôt (dernière : 20261212000036_etiquettes_stock). Ne pas le modifier à la main :
+-- migrations du dépôt (dernière : 20261217000037_paiement_direct). Ne pas le modifier à la main :
 -- après toute nouvelle migration, `npm run empreinte` dans supabase/tests-securite.
--- Empreinte attendue : 167 fonctions, 63 tables, 116 politiques, 76 déclencheurs, 161 index, 342 contraintes, 23 types, 4 stockages.
+-- Empreinte attendue : 176 fonctions, 64 tables, 117 politiques, 78 déclencheurs, 163 index, 349 contraintes, 23 types, 4 stockages.
 -- =============================================================================
 with attendu (categorie, objet, valeur, migration) as (
   values
@@ -245,6 +245,13 @@ with attendu (categorie, objet, valeur, migration) as (
     ('contrainte', 'mouvements_stock · mouvements_stock_destination_recycleur_id_fkey', 'f|3b36cd002813', '20260526000001_init'),
     ('contrainte', 'mouvements_stock · mouvements_stock_pkey', 'p|90276e02fff4', '20260526000001_init'),
     ('contrainte', 'mouvements_stock · mouvements_stock_source_tournee_id_fkey', 'f|8dfe8a65dd91', '20260526000001_init'),
+    ('contrainte', 'moyens_encaissement · moyens_encaissement_entreprise_id_fkey', 'f|c633954251b9', '20261217000037_paiement_direct'),
+    ('contrainte', 'moyens_encaissement · moyens_encaissement_maj_par_fkey', 'f|7262d1726f4e', '20261217000037_paiement_direct'),
+    ('contrainte', 'moyens_encaissement · moyens_encaissement_operateur_check', 'c|2be468b05bb9', '20261217000037_paiement_direct'),
+    ('contrainte', 'moyens_encaissement · moyens_encaissement_pkey', 'p|8f5eaa65067e', '20261217000037_paiement_direct'),
+    ('contrainte', 'moyens_encaissement · moyens_encaissement_titulaire_check', 'c|d2eaba653b56', '20261217000037_paiement_direct'),
+    ('contrainte', 'moyens_encaissement · moyens_encaissement_type_check', 'c|b6842d6d8637', '20261217000037_paiement_direct'),
+    ('contrainte', 'moyens_encaissement · moyens_encaissement_valeur_check', 'c|6d9e306b8a91', '20261217000037_paiement_direct'),
     ('contrainte', 'paiements · paiements_abonnement_id_fkey', 'f|01599e2680cb', '20260526000001_init'),
     ('contrainte', 'paiements · paiements_menage_id_fkey', 'f|9a01970aeb21', '20260526000001_init'),
     ('contrainte', 'paiements · paiements_pkey', 'p|90276e02fff4', '20260526000001_init'),
@@ -403,6 +410,7 @@ with attendu (categorie, objet, valeur, migration) as (
     ('déclencheur', 'public.entreprises · entreprises_colonnes_systeme', 'garde_colonnes_systeme|type=19|etat=O|colonnes=-|args=e2c125ba', '20261109000017_dossier_precollecteur_annuaire'),
     ('déclencheur', 'public.entreprises · entreprises_dossier_revalidation', 'dossier_revalidation|type=19|etat=O|colonnes=adresse_fiscale,niu,nom,rccm,siege|args=d41d8cd9', '20261116000024_zones_depots_dossier'),
     ('déclencheur', 'public.entreprises · entreprises_garde_paiement', 'garde_paiement_entreprise|type=19|etat=O|colonnes=paiement_compte_id,paiement_statut|args=d41d8cd9', '20261006000008_paiement_en_ligne'),
+    ('déclencheur', 'public.entreprises · entreprises_paiement_ferme', 'garde_paiement_en_ligne_ferme|type=23|etat=O|colonnes=paiement_statut|args=d41d8cd9', '20261217000037_paiement_direct'),
     ('déclencheur', 'public.entreprises · entreprises_updated_at', 'set_updated_at|type=19|etat=O|colonnes=-|args=d41d8cd9', '20260928000004_pivot_precollecteurs'),
     ('déclencheur', 'public.factures · factures_coherence_entreprise', 'verifier_coherence_entreprise|type=23|etat=O|colonnes=-|args=d41d8cd9', '20261011000009_audit_securite'),
     ('déclencheur', 'public.factures · factures_emission', 'factures_emission|type=7|etat=O|colonnes=-|args=d41d8cd9', '20261019000014_charte_facture_conforme'),
@@ -418,12 +426,13 @@ with attendu (categorie, objet, valeur, migration) as (
     ('déclencheur', 'public.mairie_communes · mairie_communes_fermees', 'acces_mairie_ferme|type=7|etat=O|colonnes=-|args=d41d8cd9', '20261126000027_sans_mairie'),
     ('déclencheur', 'public.menages · menages_updated_at', 'set_updated_at|type=19|etat=O|colonnes=-|args=d41d8cd9', '20260526000001_init'),
     ('déclencheur', 'public.paiements_clients · paiements_clients_coherence_entreprise', 'verifier_coherence_entreprise|type=23|etat=O|colonnes=-|args=d41d8cd9', '20261011000009_audit_securite'),
-    ('déclencheur', 'public.paiements_clients · paiements_clients_colonnes_systeme', 'garde_colonnes_systeme|type=19|etat=O|colonnes=-|args=422e0429', '20261011000009_audit_securite'),
-    ('déclencheur', 'public.paiements_clients · paiements_clients_insertion_systeme', 'garde_insertion_systeme|type=7|etat=O|colonnes=-|args=85712c2d', '20261114000022_liste_attente_gardes_creation'),
+    ('déclencheur', 'public.paiements_clients · paiements_clients_colonnes_systeme', 'garde_colonnes_systeme|type=19|etat=O|colonnes=-|args=9f143fa1', '20261217000037_paiement_direct'),
+    ('déclencheur', 'public.paiements_clients · paiements_clients_insertion_systeme', 'garde_insertion_systeme|type=7|etat=O|colonnes=-|args=52814dad', '20261217000037_paiement_direct'),
     ('déclencheur', 'public.paiements_clients · paiements_clients_plafond', 'paiements_clients_plafond|type=7|etat=O|colonnes=-|args=d41d8cd9', '20261112000020_facturation_plafond_unicite'),
     ('déclencheur', 'public.paiements_clients · paiements_clients_statut', 'maj_statut_facture|type=29|etat=O|colonnes=-|args=d41d8cd9', '20260928000004_pivot_precollecteurs'),
     ('déclencheur', 'public.paiements_clients · paiements_clients_suppression', 'paiements_clients_suppression|type=11|etat=O|colonnes=-|args=d41d8cd9', '20261114000022_liste_attente_gardes_creation'),
     ('déclencheur', 'public.paiements_en_ligne · paiements_en_ligne_coherence_entreprise', 'verifier_coherence_entreprise|type=23|etat=O|colonnes=-|args=d41d8cd9', '20261011000009_audit_securite'),
+    ('déclencheur', 'public.paiements_en_ligne · paiements_en_ligne_ferme', 'garde_demande_en_ligne_fermee|type=7|etat=O|colonnes=-|args=d41d8cd9', '20261217000037_paiement_direct'),
     ('déclencheur', 'public.plans_tarifaires · plans_tarifaires_updated_at', 'set_updated_at|type=19|etat=O|colonnes=-|args=d41d8cd9', '20260928000004_pivot_precollecteurs'),
     ('déclencheur', 'public.positions_tournee · positions_tournee_coherence_entreprise', 'verifier_coherence_entreprise|type=23|etat=O|colonnes=-|args=d41d8cd9', '20261011000009_audit_securite'),
     ('déclencheur', 'public.profiles · profiles_colonnes_systeme', 'garde_colonnes_systeme|type=19|etat=O|colonnes=-|args=38a7ee59', '20261011000009_audit_securite'),
@@ -474,7 +483,10 @@ with attendu (categorie, objet, valeur, migration) as (
     ('fonction', 'creer_mon_entreprise(p_nom text, p_telephone text, p_siege text, p_commune uuid, p_code text)', '2336d00b7e23|definer|search_path=public|anon=non|connecte=oui', '20261019000016_mairie_par_commune'),
     ('fonction', 'current_user_role()', '72c28f22ef4c|definer|search_path=public|anon=non|connecte=oui', '20261126000027_sans_mairie'),
     ('fonction', 'declarer_compte_reversement(p_canal text, p_telephone text, p_titulaire text)', '25ab320e1c2c|definer|search_path=public|anon=non|connecte=oui', '20261129000030_reversements_remboursements'),
+    ('fonction', 'declarer_paiement(p_facture uuid, p_methode text, p_reference text, p_montant integer)', 'b173fa49234b|definer|search_path=public|anon=non|connecte=oui', '20261217000037_paiement_direct'),
+    ('fonction', 'declarer_paiement_par_lien(p_jeton text, p_methode text, p_reference text, p_montant integer)', '50b6eff9f0bc|definer|search_path=public|anon=non|connecte=non', '20261217000037_paiement_direct'),
     ('fonction', 'definir_mes_communes(p_communes uuid[])', '31725450e35e|definer|search_path=public|anon=non|connecte=oui', '20261109000017_dossier_precollecteur_annuaire'),
+    ('fonction', 'definir_moyen_encaissement(p_operateur text, p_type text, p_valeur text, p_titulaire text)', '3b42648ef47f|definer|search_path=public|anon=non|connecte=oui', '20261217000037_paiement_direct'),
     ('fonction', 'demander_acces_mairie(p_commune uuid, p_fonction text, p_service text, p_telephone text, p_message text)', 'ccfad1ddcf20|definer|search_path=public|anon=non|connecte=oui', '20261004000006_retours_tests_equipe'),
     ('fonction', 'demander_accompagnement(p_etape text, p_commune uuid, p_message text)', '6be5cb9c8ed0|definer|search_path=public|anon=non|connecte=oui', '20261127000029_accompagnement_conformite'),
     ('fonction', 'demandes_acces_a_traiter()', '74effc6c7b1f|definer|search_path=public|anon=non|connecte=oui', '20261011000009_audit_securite'),
@@ -491,6 +503,7 @@ with attendu (categorie, objet, valeur, migration) as (
     ('fonction', 'emettre_lot_etiquettes(p_quantite integer, p_entreprise uuid, p_libelle text)', '0b143ba75cc4|definer|search_path=public|anon=non|connecte=oui', '20261212000036_etiquettes_stock'),
     ('fonction', 'employe_avant_suppression()', 'adb789296259|definer|search_path=public|anon=non|connecte=oui', '20261011000009_audit_securite'),
     ('fonction', 'encaisser_especes(p_client uuid, p_montant integer)', 'd9d5a73d072a|definer|search_path=public|anon=non|connecte=oui', '20261115000023_paiement_en_ligne_garde_fous'),
+    ('fonction', 'enregistrer_declaration_paiement(p_facture uuid, p_methode text, p_reference text, p_montant integer, p_auteur uuid)', '6be4e6fe7315|definer|search_path=public|anon=non|connecte=non', '20261217000037_paiement_direct'),
     ('fonction', 'enregistrer_paiement_en_ligne(p_reference text)', 'c330bcadc6fb|definer|search_path=public|anon=non|connecte=non', '20261115000023_paiement_en_ligne_garde_fous'),
     ('fonction', 'enregistrer_piece_dossier(p_piece text, p_chemin text, p_commune uuid)', '740ab46ed4db|definer|search_path=public|anon=non|connecte=oui', '20261127000028_autorisation_obligatoire'),
     ('fonction', 'enregistrer_piece_identite(p_employe uuid, p_face text, p_chemin text, p_information_lue boolean)', '6d64372ab34e|definer|search_path=public|anon=non|connecte=oui', '20261130000035_cni_interrupteur'),
@@ -508,7 +521,9 @@ with attendu (categorie, objet, valeur, migration) as (
     ('fonction', 'factures_inalterable()', '955648d12872|invoker|search_path=public|anon=non|connecte=non', '20261019000014_charte_facture_conforme'),
     ('fonction', 'factures_suppression()', 'd5ac1fa02aa6|invoker|search_path=public|anon=non|connecte=non', '20261019000014_charte_facture_conforme'),
     ('fonction', 'garde_colonnes_systeme()', '46ef9999a3b7|invoker|search_path=public|anon=non|connecte=oui', '20261011000009_audit_securite'),
+    ('fonction', 'garde_demande_en_ligne_fermee()', '050fc90dc0d9|invoker|search_path=public|anon=non|connecte=non', '20261217000037_paiement_direct'),
     ('fonction', 'garde_insertion_systeme()', '2f92330dcff6|invoker|search_path=public|anon=non|connecte=oui', '20261114000022_liste_attente_gardes_creation'),
+    ('fonction', 'garde_paiement_en_ligne_ferme()', '777f1293024d|invoker|search_path=public|anon=non|connecte=non', '20261217000037_paiement_direct'),
     ('fonction', 'garde_paiement_entreprise()', 'abe7c3ca1216|definer|search_path=public|anon=non|connecte=oui', '20261011000009_audit_securite'),
     ('fonction', 'garde_passages()', '8a73028b4094|invoker|search_path=public|anon=non|connecte=oui', '20261129000031_passages_proteges'),
     ('fonction', 'garde_statut_facture()', 'b03fb6e08228|invoker|search_path=public|anon=non|connecte=oui', '20261011000009_audit_securite'),
@@ -548,6 +563,7 @@ with attendu (categorie, objet, valeur, migration) as (
     ('fonction', 'normaliser_nom(p text)', '474d1a3e1831|invoker|search_path=public|anon=non|connecte=oui', '20261011000009_audit_securite'),
     ('fonction', 'nouveau_code_invitation()', '987441a43226|invoker|search_path=public|anon=non|connecte=non', '20261011000009_audit_securite'),
     ('fonction', 'orienter_demande_devis(p_demande uuid, p_commune uuid, p_entreprise uuid)', 'ae9e085f2f11|definer|search_path=public|anon=non|connecte=oui', '20261111000019_devis_routage'),
+    ('fonction', 'paiement_en_ligne_ouvert()', 'fb95fc08c30c|invoker|search_path=public|anon=non|connecte=oui', '20261217000037_paiement_direct'),
     ('fonction', 'paiements_clients_plafond()', 'ebedba7f2dbf|invoker|search_path=public|anon=non|connecte=non', '20261112000020_facturation_plafond_unicite'),
     ('fonction', 'paiements_clients_suppression()', '05e76534eff9|invoker|search_path=public|anon=non|connecte=oui', '20261114000022_liste_attente_gardes_creation'),
     ('fonction', 'parametre_entier(p_cle text, p_defaut integer)', '97df44e4c98d|invoker|search_path=public|anon=non|connecte=oui', '20261019000013_delai_grace_blocage'),
@@ -572,12 +588,14 @@ with attendu (categorie, objet, valeur, migration) as (
     ('fonction', 'quartiers_normalises(p text[])', 'da5b91e307ea|invoker|search_path=public|anon=non|connecte=oui', '20261109000017_dossier_precollecteur_annuaire'),
     ('fonction', 'rattacher_etiquette(p_client uuid, p_code text)', 'bf03bdaf3383|definer|search_path=public|anon=non|connecte=oui', '20261212000036_etiquettes_stock'),
     ('fonction', 'rattacher_mon_compte(p_code text, p_telephone text)', 'e0255702b4ed|definer|search_path=public|anon=non|connecte=oui', '20261113000021_rattachement_essais'),
+    ('fonction', 'reference_paiement_normalisee(p text)', 'a618641e8cb2|invoker|search_path=public|anon=non|connecte=oui', '20261217000037_paiement_direct'),
     ('fonction', 'refuser_devis(p_devis uuid)', '8b624081aba6|definer|search_path=public|anon=non|connecte=oui', '20261110000018_devis_tarif_abonne'),
     ('fonction', 'rejoindre_entreprise(p_code text)', 'cc5460680de2|definer|search_path=public|anon=non|connecte=oui', '20261005000007_espace_employe'),
     ('fonction', 'retirer_acces_employe(p_employe uuid)', 'aca8fedb8ede|definer|search_path=public|anon=non|connecte=oui', '20261005000007_espace_employe'),
     ('fonction', 'retirer_accompagnement(p_id uuid)', '66d2dafea1f2|definer|search_path=public|anon=non|connecte=oui', '20261127000029_accompagnement_conformite'),
     ('fonction', 'retirer_commune_mairie(p_user uuid, p_commune uuid)', '43e474acd17e|definer|search_path=public|anon=non|connecte=oui', '20261019000016_mairie_par_commune'),
     ('fonction', 'retirer_devis(p_devis uuid)', '0235ba467f3b|definer|search_path=public|anon=non|connecte=oui', '20261110000018_devis_tarif_abonne'),
+    ('fonction', 'retirer_moyen_encaissement(p_operateur text)', '2be71295ba87|definer|search_path=public|anon=non|connecte=oui', '20261217000037_paiement_direct'),
     ('fonction', 'revoquer_code_agrement(p_id uuid)', 'abbe424a8d40|definer|search_path=public|anon=non|connecte=oui', '20261019000016_mairie_par_commune'),
     ('fonction', 'role_courant()', 'f2c9d1766465|definer|search_path=public|anon=non|connecte=oui', '20261011000009_audit_securite'),
     ('fonction', 'scanner_passage(p_tournee uuid, p_code text, p_horodatage timestamp with time zone)', 'caae735a9d37|definer|search_path=public|anon=non|connecte=oui', '20261019000013_delai_grace_blocage'),
@@ -705,9 +723,11 @@ with attendu (categorie, objet, valeur, migration) as (
     ('index', 'menages_statut_idx', '226f4bdd2779', '20260526000001_init'),
     ('index', 'mouvements_stock_pkey', '767c1fc50025', '20260526000001_init'),
     ('index', 'mouvements_stock_type_idx', 'bbf9bda45ae4', '20260526000001_init'),
+    ('index', 'moyens_encaissement_pkey', '930e31a30a8a', '20261217000037_paiement_direct'),
     ('index', 'paiements_clients_entreprise_idx', '321068270502', '20260928000004_pivot_precollecteurs'),
     ('index', 'paiements_clients_facture_idx', '5a51b807ca20', '20260928000004_pivot_precollecteurs'),
     ('index', 'paiements_clients_pkey', 'e10c3f2bdcb2', '20260928000004_pivot_precollecteurs'),
+    ('index', 'paiements_clients_reference_unique', 'c5142f53a278', '20261217000037_paiement_direct'),
     ('index', 'paiements_en_ligne_a_reverser_idx', '7c0419b0c208', '20261129000030_reversements_remboursements'),
     ('index', 'paiements_en_ligne_entreprise_idx', 'c344740954ef', '20261006000008_paiement_en_ligne'),
     ('index', 'paiements_en_ligne_facture_idx', '7c8161c332de', '20261006000008_paiement_en_ligne'),
@@ -831,6 +851,7 @@ with attendu (categorie, objet, valeur, migration) as (
     ('politique', 'public.menages · menages_read_role_based', 'select|permissive|authenticated|using=22ef3b27|check=d41d8cd9', '20261011000009_audit_securite'),
     ('politique', 'public.mouvements_stock · stock_insert', 'insert|permissive|authenticated|using=d41d8cd9|check=1d7fc80e', '20260831000003_securite_rls_et_roles'),
     ('politique', 'public.mouvements_stock · stock_read', 'select|permissive|authenticated|using=acc911b1|check=d41d8cd9', '20260831000003_securite_rls_et_roles'),
+    ('politique', 'public.moyens_encaissement · moyens_encaissement_lecture', 'select|permissive|authenticated|using=d0a191ff|check=d41d8cd9', '20261217000037_paiement_direct'),
     ('politique', 'public.paiements · paiements_read', 'select|permissive|authenticated|using=d6753f67|check=d41d8cd9', '20260831000003_securite_rls_et_roles'),
     ('politique', 'public.paiements · paiements_write_mairie', 'all|permissive|authenticated|using=91f199a8|check=91f199a8', '20260831000003_securite_rls_et_roles'),
     ('politique', 'public.paiements_clients · paiements_client', 'select|permissive|authenticated|using=49234684|check=d41d8cd9', '20260928000004_pivot_precollecteurs'),
@@ -926,8 +947,9 @@ with attendu (categorie, objet, valeur, migration) as (
     ('table', 'mairie_communes', 'table|rls=oui|colonnes=f051cd8d77d4|anon=-', '20261019000016_mairie_par_commune'),
     ('table', 'menages', 'table|rls=oui|colonnes=6b14a11c7fec|anon=-', '20261114000022_liste_attente_gardes_creation'),
     ('table', 'mouvements_stock', 'table|rls=oui|colonnes=d054c092c39f|anon=-', '20261114000022_liste_attente_gardes_creation'),
+    ('table', 'moyens_encaissement', 'table|rls=oui|colonnes=2a98e0e21c21|anon=siud', '20261217000037_paiement_direct'),
     ('table', 'paiements', 'table|rls=oui|colonnes=45508180bf3b|anon=-', '20261114000022_liste_attente_gardes_creation'),
-    ('table', 'paiements_clients', 'table|rls=oui|colonnes=89c77116035b|anon=siud', '20261005000007_espace_employe'),
+    ('table', 'paiements_clients', 'table|rls=oui|colonnes=0620b5ab7e2c|anon=siud', '20261217000037_paiement_direct'),
     ('table', 'paiements_en_ligne', 'table|rls=oui|colonnes=1725bcd6b881|anon=siud', '20261129000030_reversements_remboursements'),
     ('table', 'parametres_plateforme', 'table|rls=oui|colonnes=34b03b67a251|anon=siud', '20260928000004_pivot_precollecteurs'),
     ('table', 'pieces_identite', 'table|rls=oui|colonnes=6987df542ffc|anon=-', '20261130000033_pieces_identite'),
@@ -1103,7 +1125,7 @@ infos (categorie, objet, detail) as (
 select etat, categorie, objet, migration, detail
 from (
   select 0 as rang, 'OK' as etat, 'synthèse' as categorie, 'aucun écart' as objet,
-         '20261212000036_etiquettes_stock' as migration,
+         '20261217000037_paiement_direct' as migration,
          (select count(*) from attendu)::text || ' objets conformes aux migrations' as detail
    where not exists (select 1 from ecarts)
   union all
