@@ -92,7 +92,8 @@ test.describe('part de MyKlinTown', () => {
     test('l’équipe confirme le versement : B est à jour', async ({ page }) => {
       test.skip(!pret() || !etat().adminPromu, RAISON);
       await page.goto('/dashboard/parts');
-      const aConfirmer = page.locator('li', { hasText: IDENTIFIANT });
+      // Le versement figure aussi dans « Derniers versements » : on vise la section à confirmer.
+      const aConfirmer = page.locator('section', { hasText: 'Versements à confirmer' }).locator('li', { hasText: IDENTIFIANT });
       await expect(aConfirmer).toContainText(NOM_B);
       await aConfirmer.getByRole('button', { name: 'Confirmer' }).click();
       // La page redessinée n'a plus ce versement dans « à confirmer ».
