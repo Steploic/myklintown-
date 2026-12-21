@@ -24,6 +24,7 @@ import {
   ScrollText,
   Sun,
   UserPlus,
+  Percent,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -49,6 +50,8 @@ export const PRECOLLECTEUR_NAV: PortalNavItem[] = [
   { href: '/precollecteur/flotte', label: 'Flotte & équipe', icon: Bike },
   { href: '/precollecteur/incidents', label: 'Incidents', icon: Camera },
   { href: '/precollecteur/charges', label: 'Charges du mois', icon: Wallet, court: 'Charges' },
+  // Paiement direct (20261221000038) : la part versée chaque semaine à MyKlinTown.
+  { href: '/precollecteur/part-myklintown', label: 'Part MyKlinTown', icon: Percent, court: 'Part' },
   { href: '/precollecteur/dossier', label: 'Dossier & vitrine', icon: BadgeCheck, court: 'Dossier' },
 ];
 
@@ -76,6 +79,7 @@ export const DASHBOARD_NAV: PortalNavItem[] = [
   { href: '/dashboard/zones', label: 'Zones de collecte', icon: Shapes, court: 'Zones' },
   { href: '/dashboard/precollecteurs', label: 'Précollecteurs', icon: Truck },
   { href: '/dashboard/paiements', label: 'Paiements', icon: Wallet, roles: ['admin'] },
+  { href: '/dashboard/parts', label: 'Parts MyKlinTown', icon: Percent, court: 'Parts', roles: ['admin'] },
   { href: '/dashboard/accompagnements', label: 'Accompagnements', icon: GraduationCap, court: 'Accompagner', roles: ['admin'] },
   { href: '/dashboard/etiquettes', label: 'Étiquettes QR', icon: QrCode, court: 'Étiquettes', roles: ['admin'] },
   { href: '/dashboard/incidents', label: 'Incidents', icon: AlertTriangle },

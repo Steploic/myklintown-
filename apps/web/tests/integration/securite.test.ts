@@ -95,6 +95,12 @@ describe('visiteur anonyme (clé publique seule)', () => {
     ['definir_moyen_encaissement', { p_operateur: 'mtn', p_type: 'numero', p_valeur: '677000000', p_titulaire: 'x' }],
     ['declarer_paiement', { p_facture: '00000000-0000-0000-0000-000000000000', p_methode: 'mtn_momo', p_reference: 'MP123456', p_montant: 100 }],
     ['declarer_paiement_par_lien', { p_jeton: 'x', p_methode: 'mtn_momo', p_reference: 'MP123456', p_montant: 100 }],
+    // Part de MyKlinTown (migration 20261221000038) : absentes avant, refusées après.
+    ['parts_myklintown', {}],
+    ['declarer_versement_part', { p_methode: 'mtn_momo', p_reference: 'MP123456', p_montant: 100 }],
+    ['traiter_versement_part', { p_versement: '00000000-0000-0000-0000-000000000000', p_confirmer: true }],
+    ['noter_versement_part', { p_entreprise: '00000000-0000-0000-0000-000000000000', p_methode: 'especes', p_reference: null, p_montant: 100 }],
+    ['definir_moyen_myklintown', { p_operateur: 'mtn', p_type: 'numero', p_valeur: '677000000', p_titulaire: 'x' }],
   ])('ne peut pas appeler %s', async (fn, args) => {
     const { error } = await clientAnonyme().rpc(fn, args);
     expect(error).toBeTruthy();
