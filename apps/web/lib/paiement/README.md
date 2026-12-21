@@ -21,8 +21,19 @@ Abonné ──MoMo / OM (code USSD prérempli)──▶ Précollecteur (son code
   Paiement « à valider », jamais au-delà du reste dû, trois en attente au plus par facture.
   Le gérant le valide dans Factures & relances (`valider_paiement`).
 - Un identifiant de transaction ne règle qu'un paiement par opérateur (`paiements_clients_reference_unique`).
-- La part de MyKlinTown (10 % de tous les paiements validés, espèces comprises) et les versements
-  du précollecteur viennent dans la PR suivante (migration 0038).
+- **Part de MyKlinTown** (migration `20261221000038_part_myklintown.sql`, `part.ts`, `part-actions.ts`) :
+  - `paiements_clients.part_mykt_fcfa` est figée à la validation du paiement : 10 % (`commission_taux`) de
+    tous les paiements validés, espèces comprises, depuis le 17/12/2026 (`part_mykt_depuis`). La
+    démonstration et l'ancien paiement en ligne n'en ont pas. C'est une colonne système.
+  - Le précollecteur verse chaque semaine sur les numéros de MyKlinTown (`moyens_myklintown`, fixés par
+    l'équipe), puis déclare son versement (`declarer_versement_part`, identifiant unique). L'équipe le
+    confirme ou le rejette avec un motif (`traiter_versement_part`), ou note elle-même un versement reçu
+    en espèces ou par virement (`noter_versement_part`).
+  - `parts_myklintown()` donne le dû, le versé, l'attente et le reste. Premier dû, premier couvert : la
+    plus ancienne part non couverte donne le retard, au-delà de `part_mykt_delai_jours` (7). Le retard
+    est affiché, la suspension reste manuelle.
+  - Écrans : `/precollecteur/part-myklintown` (et un bandeau sur l'accueil en cas de retard),
+    `/dashboard/parts` pour l'équipe.
 
 Le paiement en ligne ci-dessous est **fermé à tous** par l'interrupteur `paiement_en_ligne_ouvert`
 (0) : aucune entreprise ne se rouvre, aucune demande en ligne n'est créée. Le code est gardé ; les

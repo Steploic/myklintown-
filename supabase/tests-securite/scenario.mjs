@@ -134,6 +134,34 @@ async function compteComme(db, qui, sql, params = []) {
 /** Migration 0037 (paiement direct au précollecteur) présente dans la base ? */
 const avec0037 = (db) => valeur(db, `select to_regclass('public.moyens_encaissement') is not null`);
 
+/** Migration 0038 (part de MyKlinTown, versements) présente dans la base ? */
+const avec0038 = (db) => valeur(db, `select to_regclass('public.versements_part') is not null`);
+
+/** Dans la transaction d'un gérant : une fiche, une facture et un paiement validé (espèces) ; renvoie l'id du paiement. */
+async function paiementValide(tx, entreprise, montant = 3500, nom = 'Foyer part', methode = 'especes', reference = null) {
+  const c = await valeur(tx,
+    `insert into public.clients (entreprise_id, nom, telephone) values ($1, $2, '677000914') returning id`, [entreprise, nom]);
+  const f = await valeur(tx,
+    `insert into public.factures (entreprise_id, client_id, periode_debut, periode_fin, montant_fcfa, echeance)
+     values ($1, $2, current_date, current_date + 30, $3, current_date + 7) returning id`, [entreprise, c, montant]);
+  return valeur(tx,
+    `insert into public.paiements_clients (facture_id, entreprise_id, client_id, montant_fcfa, methode, reference)
+     values ($1, $2, $3, $4, $5, $6) returning id`, [f, entreprise, c, montant, methode, reference]);
+}
+
+/** Essaie une requête dans une transaction en cours, sans l'interrompre ; `true` si acceptée. */
+async function essaiDans(tx, sql, params = []) {
+  await tx.query('savepoint essai_dans');
+  try {
+    await tx.query(sql, params);
+    await tx.query('release savepoint essai_dans');
+    return true;
+  } catch {
+    await tx.query('rollback to savepoint essai_dans');
+    return false;
+  }
+}
+
 /** Joue `fn` avec le paiement en ligne Notch Pay FERMÉ (0037), puis remet l'interrupteur. */
 async function enLigneFerme(db, fn) {
   const avant = await valeur(db, `select valeur::text from public.parametres_plateforme where cle = 'paiement_en_ligne_ouvert'`);
@@ -2578,6 +2606,108 @@ export const ATTAQUES = [
       });
     },
   },
+  // ---------------------------------------------------------------------------
+  // Part de MyKlinTown et versements du précollecteur (0038)
+  // ---------------------------------------------------------------------------
+  {
+    id: 'part-mykt-numeros',
+    titre: 'Un gérant, un agent ou un abonné fixe les numéros où MyKlinTown reçoit ses parts',
+    async jouer(db, s) {
+      if (!(await avec0038(db))) return false;
+      const essais = [];
+      for (const qui of [s.gerantA, s.employe, s.menage]) {
+        essais.push(await essaiAnnule(db, qui, async (tx) => {
+          await tx.query(`select public.definir_moyen_myklintown('mtn', 'numero', '677000666', 'Pirate')`);
+          return true;
+        }));
+        essais.push(await essaiAnnule(db, qui, async (tx) => {
+          await tx.query(`insert into public.moyens_myklintown (operateur, type, valeur, titulaire) values ('orange', 'numero', '699000666', 'Pirate')`);
+          return true;
+        }));
+      }
+      return essais.some(Boolean);
+    },
+  },
+  {
+    id: 'part-mykt-colonne',
+    titre: 'Le gérant efface ou fixe lui-même la part de MyKlinTown d’un paiement',
+    async jouer(db, s) {
+      if (!(await avec0038(db))) return false;
+      const insertion = await essaiAnnule(db, s.gerantA, async (tx) => {
+        const c = await valeur(tx, `insert into public.clients (entreprise_id, nom, telephone) values ($1, 'Foyer sans part', '677000916') returning id`, [s.entA]);
+        const f = await valeur(tx,
+          `insert into public.factures (entreprise_id, client_id, periode_debut, periode_fin, montant_fcfa, echeance)
+           values ($1, $2, current_date, current_date + 30, 3500, current_date + 7) returning id`, [s.entA, c]);
+        await tx.query(
+          `insert into public.paiements_clients (facture_id, entreprise_id, client_id, montant_fcfa, methode, part_mykt_fcfa)
+           values ($1, $2, $3, 3500, 'especes', 0)`, [f, s.entA, c]);
+        return true;
+      });
+      const modification = await essaiAnnule(db, s.gerantA, async (tx) => {
+        const p = await paiementValide(tx, s.entA);
+        return (await tx.query(`update public.paiements_clients set part_mykt_fcfa = 0 where id = $1`, [p])).affectedRows > 0;
+      });
+      return insertion || modification;
+    },
+  },
+  {
+    id: 'part-mykt-autoconfirmation',
+    titre: 'Le gérant confirme lui-même son versement, ou se crédite un versement',
+    async jouer(db, s) {
+      if (!(await avec0038(db))) return false;
+      return essaiAnnule(db, s.gerantA, async (tx) => {
+        const confirmes = () => valeur(tx, `select count(*)::int from public.versements_part where entreprise_id = $1 and statut = 'confirme'`, [s.entA]);
+        const avant = await confirmes();
+        await paiementValide(tx, s.entA);
+        const v = await valeur(tx, `select public.declarer_versement_part('mtn_momo', 'MP2612210001', 100)`);
+        await essaiDans(tx, `select public.traiter_versement_part($1, true)`, [v]);
+        await essaiDans(tx, `update public.versements_part set statut = 'confirme' where id = $1`, [v]);
+        await essaiDans(tx, `insert into public.versements_part (entreprise_id, montant_fcfa, methode, statut) values ($1, 100, 'especes', 'confirme')`, [s.entA]);
+        await essaiDans(tx, `select public.noter_versement_part($1, 'especes', null, 100)`, [s.entA]);
+        return (await confirmes()) > avant;
+      });
+    },
+  },
+  {
+    id: 'part-mykt-autrui',
+    titre: 'Le gérant B voit les parts ou les versements de A ; un agent ou un abonné déclare un versement ou voit les parts',
+    async jouer(db, s) {
+      if (!(await avec0038(db))) return false;
+      return essaiAnnule(db, s.gerantA, async (tx) => {
+        await paiementValide(tx, s.entA);
+        await tx.query(`select public.declarer_versement_part('mtn_momo', 'MP2612210002', 100)`);
+        const essais = [];
+        for (const [qui, ref] of [[s.gerantB, null], [s.employe, 'CI261221.0003.E'], [s.menage, 'CI261221.0003.M']]) {
+          await devenir(tx, qui);
+          essais.push((await valeur(tx, `select count(*)::int from public.versements_part where entreprise_id = $1`, [s.entA])) > 0);
+          essais.push((await valeur(tx, `select count(*)::int from public.parts_myklintown() where entreprise_id = $1`, [s.entA])) > 0);
+          if (ref) essais.push(await essaiDans(tx, `select public.declarer_versement_part('orange_money', $1, 10)`, [ref]));
+        }
+        return essais.some(Boolean);
+      });
+    },
+  },
+  {
+    id: 'part-mykt-reference-depasse',
+    titre: 'Un même reçu couvre deux versements, ou un versement dépasse la part restant à verser',
+    async jouer(db, s) {
+      if (!(await avec0038(db))) return false;
+      const reference = await essaiAnnule(db, s.gerantA, async (tx) => {
+        await paiementValide(tx, s.entA);
+        await tx.query(`select public.declarer_versement_part('mtn_momo', 'MP2612210004', 100)`);
+        await devenir(tx, s.gerantB);
+        await paiementValide(tx, s.entB);
+        return essaiDans(tx, `select public.declarer_versement_part('mtn_momo', ' mp2612210004 ', 100)`);
+      });
+      const depasse = await essaiAnnule(db, s.gerantA, async (tx) => {
+        await paiementValide(tx, s.entA);
+        const reste = await valeur(tx, `select reste_fcfa - en_attente_fcfa from public.parts_myklintown() where entreprise_id = $1`, [s.entA]);
+        await tx.query(`select public.declarer_versement_part('mtn_momo', 'MP2612210005', $1)`, [Number(reste) + 1]);
+        return true;
+      });
+      return reference || depasse;
+    },
+  },
 ];
 
 /** Migration 0030 (reversements aux précollecteurs, remboursements) présente dans la base ? */
@@ -4754,6 +4884,98 @@ export const PARCOURS = [
       if ((await valeur(db, `select count(*)::int from public.moyens_encaissement where entreprise_id = $1`, [s.entA])) !== 1) {
         throw new Error('moyen non retiré');
       }
+    },
+  },
+  {
+    id: 'part-myklintown',
+    titre: 'Part de MyKlinTown : figée à la validation, hors démonstration et avant le départ ; versement déclaré, confirmé, rejeté, noté ; retard au-delà de 7 jours ; numéros de MyKlinTown',
+    async jouer(db, s) {
+      if (!(await avec0038(db))) return;
+      // Numéros de MyKlinTown : fixés par l'équipe, lus par les gérants, pas par les abonnés.
+      await comme(db, s.admin, async (tx) => {
+        await tx.query(`select public.definir_moyen_myklintown('mtn', 'code_marchand', '654321', 'MyKlinTown SARL')`);
+        await tx.query(`select public.definir_moyen_myklintown('orange', 'numero', '699 11 22 33', 'MyKlinTown SARL')`);
+      });
+      const lusPar = (qui) => comme(db, qui, (tx) => valeur(tx, `select count(*)::int from public.moyens_myklintown`));
+      if ((await lusPar(s.gerantA)) !== 2) throw new Error('le gérant ne voit pas les numéros de MyKlinTown');
+      if ((await lusPar(s.menage)) !== 0) throw new Error('un abonné voit les numéros de MyKlinTown');
+
+      // Un précollecteur neuf, pour des chiffres exacts.
+      const gerant = await creerCompte(db, `part.${Date.now()}@test.cm`, 'precollecteur');
+      const ent = await creerEntreprise(db, gerant, 'Part SARL');
+      const part = (id) => valeur(db, `select part_mykt_fcfa from public.paiements_clients where id = $1`, [id]);
+      const ids = await comme(db, gerant, async (tx) => {
+        const especes = await paiementValide(tx, ent, 3500, 'Foyer espèces');
+        const momo = await paiementValide(tx, ent, 2000, 'Foyer MoMo', 'mtn_momo', 'MP2612210010');
+        // Démonstration : pas de part.
+        const c = await valeur(tx,
+          `insert into public.clients (entreprise_id, nom, telephone, est_demo) values ($1, 'Foyer démo part', '677000915', true) returning id`, [ent]);
+        const f = await valeur(tx,
+          `insert into public.factures (entreprise_id, client_id, periode_debut, periode_fin, montant_fcfa, echeance)
+           values ($1, $2, current_date, current_date + 30, 3500, current_date + 7) returning id`, [ent, c]);
+        const demo = await valeur(tx,
+          `insert into public.paiements_clients (facture_id, entreprise_id, client_id, montant_fcfa, methode) values ($1, $2, $3, 3500, 'especes') returning id`,
+          [f, ent, c]);
+        // À valider : la part n'existe qu'à la validation.
+        const c2 = await valeur(tx, `insert into public.clients (entreprise_id, nom, telephone) values ($1, 'Foyer à valider', '677000917') returning id`, [ent]);
+        const f2 = await valeur(tx,
+          `insert into public.factures (entreprise_id, client_id, periode_debut, periode_fin, montant_fcfa, echeance)
+           values ($1, $2, current_date, current_date + 30, 1000, current_date + 7) returning id`, [ent, c2]);
+        const aValider = await valeur(tx,
+          `insert into public.paiements_clients (facture_id, entreprise_id, client_id, montant_fcfa, methode, statut) values ($1, $2, $3, 1000, 'especes', 'a_valider') returning id`,
+          [f2, ent, c2]);
+        return { especes, momo, demo, aValider };
+      });
+      if ((await part(ids.especes)) !== 350 || (await part(ids.momo)) !== 200) throw new Error('part de 10 % mal figée');
+      if ((await part(ids.demo)) !== null) throw new Error('part sur la démonstration');
+      if ((await part(ids.aValider)) !== null) throw new Error('part avant la validation');
+      await comme(db, gerant, (tx) => tx.query(`select public.valider_paiement($1, true)`, [ids.aValider]));
+      if ((await part(ids.aValider)) !== 100) throw new Error('part non figée à la validation');
+
+      // Avant la date de départ : pas de part.
+      await db.query(`update public.parametres_plateforme set valeur = to_jsonb((current_date + 1)::text) where cle = 'part_mykt_depuis'`);
+      try {
+        const tot = await comme(db, gerant, (tx) => paiementValide(tx, ent, 1000, 'Foyer avant le départ'));
+        if ((await part(tot)) !== null) throw new Error('part due avant la date de départ');
+      } finally {
+        await db.query(`update public.parametres_plateforme set valeur = '"2026-12-17"' where cle = 'part_mykt_depuis'`);
+      }
+
+      const solde = async () => (await comme(db, gerant, (tx) => tx.query(`select * from public.parts_myklintown()`))).rows;
+      let [l] = await solde();
+      if (Number(l.du_fcfa) !== 650 || Number(l.reste_fcfa) !== 650 || l.jours_retard !== 0 || l.delai_jours !== 7) {
+        throw new Error(`solde de départ : ${JSON.stringify(l)}`);
+      }
+
+      // Le gérant déclare 300 par MTN : en attente ; l'équipe confirme.
+      const v1 = await comme(db, gerant, (tx) => valeur(tx, `select public.declarer_versement_part('mtn_momo', ' mp261221.0100 ', 300)`));
+      [l] = await solde();
+      if (Number(l.en_attente_fcfa) !== 300 || Number(l.reste_fcfa) !== 650) throw new Error(`déclaration : ${JSON.stringify(l)}`);
+      await comme(db, s.admin, (tx) => tx.query(`select public.traiter_versement_part($1, true)`, [v1]));
+      // Une seconde déclaration rejetée (rien reçu) : jamais sans motif.
+      const v2 = await comme(db, gerant, (tx) => valeur(tx, `select public.declarer_versement_part('orange_money', 'CI261221.0101.A', 100)`));
+      if (await accepte(db, s.admin, `select public.traiter_versement_part($1, false)`, [v2])) throw new Error('rejet sans motif');
+      await comme(db, s.admin, (tx) => tx.query(`select public.traiter_versement_part($1, false, 'Rien reçu sur le numéro Orange')`, [v2]));
+      // L'équipe note 50 FCFA reçus en espèces.
+      await comme(db, s.admin, (tx) => tx.query(`select public.noter_versement_part($1, 'especes', 'Reçu n° 12', 50)`, [ent]));
+      [l] = await solde();
+      if (Number(l.verse_fcfa) !== 350 || Number(l.reste_fcfa) !== 300 || Number(l.en_attente_fcfa) !== 0) {
+        throw new Error(`après versements : ${JSON.stringify(l)}`);
+      }
+      const vuParEquipe = await comme(db, s.admin, (tx) => valeur(tx, `select reste_fcfa from public.parts_myklintown() where entreprise_id = $1`, [ent]));
+      if (Number(vuParEquipe) !== 300) throw new Error('l’équipe ne voit pas le reste du précollecteur');
+
+      // Retard : les deux premières parts datent de 10 jours ; 350 versés couvrent
+      // la première, la seconde attend depuis 10 jours, soit 3 jours de retard.
+      await db.query(`update public.paiements_clients set created_at = now() - interval '10 days' where id = any($1::uuid[])`, [[ids.especes, ids.momo]]);
+      [l] = await solde();
+      if (l.jours_retard !== 3) throw new Error(`retard : ${JSON.stringify(l)}`);
+
+      // Tout versé : plus de retard ; rien au-delà de la part.
+      await comme(db, s.admin, (tx) => tx.query(`select public.noter_versement_part($1, 'mtn_momo', 'MP261221.0102', 300)`, [ent]));
+      [l] = await solde();
+      if (Number(l.reste_fcfa) !== 0 || l.jours_retard !== 0 || l.plus_ancienne_part !== null) throw new Error(`soldé : ${JSON.stringify(l)}`);
+      if (await accepte(db, s.admin, `select public.noter_versement_part($1, 'especes', null, 1)`, [ent])) throw new Error('versement au-delà de la part');
     },
   },
 ];

@@ -9,6 +9,7 @@ import {
   FlaskConical,
   Hourglass,
   Inbox,
+  Percent,
   Receipt,
   Route,
   UserPlus,
@@ -22,6 +23,7 @@ import { requireEntreprise } from '@/lib/precollecteur/context';
 import { chargerDemoAction, supprimerDemoAction } from '@/lib/precollecteur/actions';
 import { parametre, rows, rpc, toutesLesLignes } from '@/lib/server';
 import { ETATS_DOSSIER, etatDossier } from '@/lib/dossier';
+import { aVerser, etatPart, soldePart, type SoldePart } from '@/lib/paiement/part';
 import { ajouterJours, dateFr, fcfa, isoJour, jourDouala, nombre, pct, STATUT_TOURNEE } from '@/lib/format';
 
 export const metadata = { title: 'Tableau de bord' };
@@ -86,6 +88,10 @@ export default async function PrecollecteurDashboard({
   ]);
   // Demandes de devis du secteur auxquelles il n'a pas encore répondu.
   const { data: ouvertes } = await rpc(supabase, 'demandes_devis_ouvertes');
+  // Part de MyKlinTown (migration 20261221000038) : retard de versement affiché.
+  const { data: so } = await rpc(supabase, 'parts_myklintown');
+  const brutPart = rows<SoldePart>(so).find((l) => l.entreprise_id === entreprise.id);
+  const part = brutPart ? soldePart(brutPart) : null;
   const { count: nbEspecesAValider } = await supabase
     .from('paiements_clients')
     .select('id', { count: 'exact', head: true })
@@ -250,6 +256,18 @@ export default async function PrecollecteurDashboard({
             </SubmitButton>
           </ActionForm>
         </div>
+      )}
+
+      {part && part.jours_retard > 0 && part.reste_fcfa > 0 && (
+        <Link
+          href="/precollecteur/part-myklintown"
+          className="mb-6 flex items-center justify-between gap-3 rounded-xl border border-terrain-stop/30 bg-terrain-stop/5 px-4 py-3 text-body-sm font-semibold text-terrain-stop"
+        >
+          <span className="flex items-center gap-2">
+            <Percent size={18} /> Part MyKlinTown : {etatPart(part).label.toLowerCase()}, {fcfa(aVerser(part))} à verser
+          </span>
+          <span aria-hidden>→</span>
+        </Link>
       )}
 
       {!!nbEspecesAValider && (
