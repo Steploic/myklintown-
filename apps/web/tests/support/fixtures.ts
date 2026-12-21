@@ -199,6 +199,22 @@ export async function interrupteurCni(exigee: boolean): Promise<boolean> {
   return (data ?? []).length > 0;
 }
 
+/**
+ * Interrupteur du paiement en ligne Notch Pay (migration 20261217000037), fermé
+ * en production depuis le 17/12/2026 : les tests de l'ancien paiement en ligne
+ * le rouvrent le temps de leur exécution. `false` si la base n'a pas l'interrupteur.
+ */
+export async function interrupteurPaiementEnLigne(ouvert: boolean): Promise<boolean> {
+  if (BASE !== 'test' || !ENV_TESTS.SUPABASE_SECRET_KEY) return false;
+  const { data, error } = await serviceBaseDeTest()
+    .from('parametres_plateforme')
+    .update({ valeur: ouvert ? 1 : 0 })
+    .eq('cle', 'paiement_en_ligne_ouvert')
+    .select('cle');
+  if (error) throw new Error(`Interrupteur du paiement en ligne : ${error.message}`);
+  return (data ?? []).length > 0;
+}
+
 /** La base cloisonne-t-elle la Mairie par commune (migration 20261019000016) ? */
 export async function avecCommunesMairie(sb: SupabaseClient): Promise<boolean> {
   return !(await sb.from('mairie_communes').select('commune_id').limit(1)).error;

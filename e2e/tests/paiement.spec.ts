@@ -7,7 +7,9 @@
  * Simulation : un numéro finissant par 000001 a un « solde insuffisant » ;
  * les autres paient au bout de 5 s (voir lib/paiement/regles.ts).
  */
-import { CLE_SERVICE, clientServiceTest, compte, iso, plans, supprimerClientsDeTest } from '../../apps/web/tests/support/fixtures';
+import {
+  CLE_SERVICE, clientServiceTest, compte, interrupteurPaiementEnLigne, iso, plans, supprimerClientsDeTest,
+} from '../../apps/web/tests/support/fixtures';
 import { etat, expect, session, test } from './base';
 import { CODE_LIEN } from './global-setup';
 
@@ -23,6 +25,8 @@ test.describe('paiement en ligne (simulation)', () => {
 
   test.beforeAll(async () => {
     if (!pret()) return;
+    // Fermé en production depuis la migration 20261217000037 : rouvert le temps de ces tests.
+    await interrupteurPaiementEnLigne(true);
     const A = await compte('precoA', 'precollecteur');
     const e = etat().precoA;
     // Point de départ : paiement en ligne fermé, dossier pas encore validé par MyKlinTown.
@@ -47,6 +51,7 @@ test.describe('paiement en ligne (simulation)', () => {
     const e = etat().precoA;
     await supprimerClientsDeTest(A.sb, e, { noms: [FOYER_LIEN, FOYER_TOURNEE] });
     await service().from('entreprises').update({ paiement_statut: 'inactif', paiement_compte_id: null, dossier_statut: 'incomplet' }).eq('id', e);
+    await interrupteurPaiementEnLigne(false);
   });
 
   test.describe('gérant', () => {
@@ -62,8 +67,11 @@ test.describe('paiement en ligne (simulation)', () => {
     test('dossier validé : ouvre le paiement en ligne (MyKlinTown encaisse, sans compte connecté)', async ({ page }) => {
       test.skip(!pret(), RAISON);
       await service().from('entreprises').update({ dossier_statut: 'valide' }).eq('id', etat().precoA);
+      // Depuis la migration 20261217000037, on y passe par « Moyens de paiement ».
       await page.goto('/precollecteur/facturation');
-      await page.getByRole('link', { name: /Paiement en ligne/ }).click();
+      await page.getByRole('link', { name: 'Moyens de paiement', exact: true }).click();
+      await expect(page).toHaveURL(/\/precollecteur\/moyens-paiement/);
+      await page.getByRole('link', { name: 'Ancien paiement en ligne et reversements' }).click();
       await expect(page).toHaveURL(/\/precollecteur\/paiement-en-ligne/);
       await page.getByRole('button', { name: 'Activer le paiement en ligne' }).click();
       await expect(page.getByText('Paiement en ligne actif')).toBeVisible();

@@ -4,8 +4,10 @@ import { PortalShell } from '@/components/portal-shell';
 import { EmptyState, PageHeader } from '@/components/ui/blocks';
 import { Volet } from '@/components/ui/volet';
 import { PaiementMobile } from '@/components/paiement/paiement-mobile';
+import { PaiementDirect } from '@/components/paiement/paiement-direct';
 import { getMonAbonnement } from '@/lib/client/context';
-import { payerFactureAction } from '@/lib/paiement/actions';
+import { declarerPaiementAction, payerFactureAction } from '@/lib/paiement/actions';
+import type { MoyenEncaissement } from '@/lib/paiement/direct';
 import { paiementEnLigneDisponible } from '@/lib/paiement/service';
 import { encaissementEnLigneOuvert, type EntreprisePaiement } from '@/lib/paiement/regles';
 import { row, rows } from '@/lib/server';
@@ -25,6 +27,11 @@ export default async function MesFacturesPage() {
   const factures = rows<Facture>(fa);
   const paiements = rows<Paiement>(pa);
   const auj = isoJour();
+  // Paiement direct (migration 20261217000037) : le code marchand ou le numéro du précollecteur.
+  const { data: mo } = client
+    ? await supabase.from('moyens_encaissement').select('operateur, type, valeur, titulaire').eq('entreprise_id', client.entreprise_id)
+    : { data: [] };
+  const moyens = rows<MoyenEncaissement>(mo);
   // Paiement en ligne : seulement si la plateforme est configurée ET le précollecteur vérifié.
   let enLigne = false;
   if (client && paiementEnLigneDisponible()) {
@@ -88,7 +95,23 @@ export default async function MesFacturesPage() {
                 <Link href={`/citoyen/factures/${f.id}`} className="btn-ghost -ml-2.5 mt-2">
                   <Printer size={15} /> {f.statut === 'payee' ? 'Voir le reçu' : 'Voir la facture'}
                 </Link>
-                {enLigne && f.statut === 'emise' && aPayer > 0 && (
+                {moyens.length > 0 && f.statut === 'emise' && aPayer > 0 && (
+                  <Volet
+                    className="mt-3 rounded-lg border border-border"
+                    classeTitre="flex cursor-pointer list-none items-center justify-center gap-2 px-4 py-3 font-semibold text-brand-blue"
+                    titre={<><Smartphone size={16} /> Payer par Mobile Money</>}
+                  >
+                    <div className="px-4 pb-4">
+                      <PaiementDirect
+                        moyens={moyens}
+                        montant={aPayer}
+                        precollecteur={entreprise?.nom ?? 'votre précollecteur'}
+                        declarer={declarerPaiementAction.bind(null, f.id)}
+                      />
+                    </div>
+                  </Volet>
+                )}
+                {enLigne && moyens.length === 0 && f.statut === 'emise' && aPayer > 0 && (
                   <Volet
                     className="mt-3 rounded-lg border border-border"
                     classeTitre="flex cursor-pointer list-none items-center justify-center gap-2 px-4 py-3 font-semibold text-brand-blue"

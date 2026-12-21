@@ -59,8 +59,12 @@ export default async function FicheClientPage({
   // lit l'abonné (migration 20261117000025). Avant elle, la note est encore sur la fiche.
   const { data: note, error: erreurNote } = await supabase.from('clients_notes').select('notes').eq('client_id', client.id).maybeSingle();
   if (!erreurNote) client.notes = row<{ notes: string }>(note)?.notes ?? client.notes ?? null;
-  // Lien de paiement Mobile Money : plateforme configurée, paiement ouvert, précollecteur vérifié par MyKlinTown.
-  const enLigne = paiementEnLigneDisponible() && encaissementEnLigneOuvert(entreprise);
+  // Lien de paiement Mobile Money : le précollecteur a indiqué un code marchand ou un
+  // numéro (paiement direct, migration 20261217000037), ou l'ancien paiement en
+  // ligne est ouvert (plateforme configurée, précollecteur vérifié par MyKlinTown).
+  const { data: mo, error: erreurMoyens } = await supabase.from('moyens_encaissement').select('operateur').eq('entreprise_id', entreprise.id);
+  const paiementDirect = !erreurMoyens && rows<{ operateur: string }>(mo).length > 0;
+  const enLigne = paiementDirect || (paiementEnLigneDisponible() && encaissementEnLigneOuvert(entreprise));
   const urlLien = lien ? `${await origineDemande()}/payer/${lien}` : null;
 
   const semaine = semaineEnCours();

@@ -53,7 +53,7 @@ export default async function FacturationPage({
   // Listes lues en entier, au-delà des 1 000 lignes que l'API renvoie en une
   // fois ; seul le journal se limite aux 100 derniers paiements. Auparavant, les
   // espèces à valider et l'encaissé du mois ne lisaient que ces 100 derniers.
-  const [fa, pa, aval, mois, re, cl, em, taux, pf] = await Promise.all([
+  const [fa, pa, aval, mois, re, cl, em, taux, pf, mo] = await Promise.all([
     toutesLesLignes((de, a) =>
       supabase
         .from('factures')
@@ -119,6 +119,8 @@ export default async function FacturationPage({
         .order('id')
         .range(de, a),
     ),
+    // Paiement direct (migration 20261217000037) : où les abonnés paient.
+    supabase.from('moyens_encaissement').select('operateur').eq('entreprise_id', entreprise.id),
   ]);
 
   const factures = rows<FactureClient>(fa.data);
@@ -128,7 +130,9 @@ export default async function FacturationPage({
   const tousEmployes = rows<{ id: string; nom: string; actif: boolean }>(em.data);
   const employes = tousEmployes.filter((e) => e.actif);
   const nomEmploye = new Map(tousEmployes.map((e) => [e.id, e.nom]));
-  // Espèces reçues sur le terrain par un employé : à valider avant de compter.
+  const sansMoyen = !mo.error && rows<{ operateur: string }>(mo.data).length === 0;
+  // Espèces reçues sur le terrain par un employé, ou Mobile Money déclaré par
+  // l'abonné (« J'ai payé ») : à valider avant de compter.
   const aValider = rows<Paiement & { clients: { nom: string } | null; factures: { numero: string } | null }>(aval.data);
 
   // Reste dû : encaissements validés déduits ; à encaisser : espèces à valider aussi.
@@ -157,9 +161,9 @@ export default async function FacturationPage({
         sousTitre="Paiement avant service : un client impayé apparaît en rouge au scan."
         actions={
           <>
-            <Link href="/precollecteur/paiement-en-ligne" className="btn-outline">
-              <Smartphone size={16} /> Paiement en ligne
-              {encaissementEnLigneOuvert(entreprise) && <span className="chip-ok ml-1">actif</span>}
+            <Link href="/precollecteur/moyens-paiement" className="btn-outline">
+              <Smartphone size={16} /> Moyens de paiement
+              {encaissementEnLigneOuvert(entreprise) && <span className="chip-ok ml-1">en ligne actif</span>}
             </Link>
             <ActionForm action={genererFacturesAction}>
               <SubmitButton variant="secondary" pendingLabel="Facturation…">
@@ -170,13 +174,25 @@ export default async function FacturationPage({
         }
       />
 
+      {sansMoyen && (
+        <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-brand-blue/20 bg-brand-blue/5 p-4">
+          <p className="text-body-sm text-brand-ink">
+            Indiquez votre code marchand ou votre numéro MTN et Orange : vos abonnés pourront vous payer par Mobile Money depuis leur facture.
+          </p>
+          <Link href="/precollecteur/moyens-paiement" className="btn-secondary">
+            <Smartphone size={16} /> Indiquer mes moyens de paiement
+          </Link>
+        </div>
+      )}
+
       {aValider.length > 0 && (
         <section className="mb-6 rounded-2xl border border-terrain-relance/30 bg-terrain-relance/5 p-4 sm:p-5" aria-labelledby="especes-a-valider">
           <h2 id="especes-a-valider" className="flex items-center gap-2 text-h2-sm font-semibold text-brand-ink">
-            <Hourglass size={18} className="text-terrain-relance" /> Espèces à valider ({aValider.length})
+            <Hourglass size={18} className="text-terrain-relance" /> Paiements à valider ({aValider.length})
           </h2>
           <p className="mt-1 text-body-sm text-muted-foreground">
-            Reçues sur le terrain par votre équipe. Elles ne règlent la facture qu’une fois validées, quand vous avez l’argent en main.
+            Espèces reçues par votre équipe, ou Mobile Money déclaré par l’abonné. Ils ne règlent la facture qu’une fois validés :
+            quand vous avez l’argent en main, ou que vous voyez sur votre téléphone le paiement avec le même identifiant.
           </p>
           <ul className="mt-3 space-y-2">
             {aValider.map((p) => (
@@ -184,7 +200,11 @@ export default async function FacturationPage({
                 <span className="min-w-0">
                   <Link href={`/precollecteur/clients/${p.client_id}`} className="block truncate font-semibold text-brand-ink">{p.clients?.nom ?? '—'}</Link>
                   <span className="block text-small text-muted-foreground">
-                    {dateHeureFr(p.created_at)} · reçu par {(p.encaisse_par && nomEmploye.get(p.encaisse_par)) || 'un employé'} · facture {p.factures?.numero ?? '—'}
+                    {dateHeureFr(p.created_at)} ·{' '}
+                    {p.declare_par_abonne
+                      ? <>déclaré par l’abonné · {METHODES_PAIEMENT[p.methode] ?? p.methode} · identifiant <span className="num font-semibold text-brand-ink">{p.reference}</span></>
+                      : <>reçu par {(p.encaisse_par && nomEmploye.get(p.encaisse_par)) || 'un employé'}</>}
+                    {' '}· facture {p.factures?.numero ?? '—'}
                   </span>
                 </span>
                 <span className="flex items-center gap-2">

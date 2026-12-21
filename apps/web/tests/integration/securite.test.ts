@@ -91,6 +91,10 @@ describe('visiteur anonyme (clé publique seule)', () => {
     ['confier_lot_etiquettes', { p_lot: '00000000-0000-0000-0000-000000000000', p_entreprise: null }],
     ['rattacher_etiquette', { p_client: '00000000-0000-0000-0000-000000000000', p_code: 'MKT-GAAAAAAA' }],
     ['inscrire_foyer_portail', { p_entreprise: '00000000-0000-0000-0000-000000000000', p_code: 'MKT-GAAAAAAA', p_nom: 'x', p_telephone: '677000000' }],
+    // Paiement direct (migration 20261217000037) : absentes avant, refusées après.
+    ['definir_moyen_encaissement', { p_operateur: 'mtn', p_type: 'numero', p_valeur: '677000000', p_titulaire: 'x' }],
+    ['declarer_paiement', { p_facture: '00000000-0000-0000-0000-000000000000', p_methode: 'mtn_momo', p_reference: 'MP123456', p_montant: 100 }],
+    ['declarer_paiement_par_lien', { p_jeton: 'x', p_methode: 'mtn_momo', p_reference: 'MP123456', p_montant: 100 }],
   ])('ne peut pas appeler %s', async (fn, args) => {
     const { error } = await clientAnonyme().rpc(fn, args);
     expect(error).toBeTruthy();

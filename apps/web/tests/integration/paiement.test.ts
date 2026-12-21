@@ -6,8 +6,10 @@
  * Ignorés, avec la consigne, tant que la migration n'est pas exécutée.
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { beforeAll, describe, expect, it } from 'vitest';
-import { CLE_SERVICE, clientAnonyme, clientServiceTest, compte, iso, plans, precollecteur, type Compte, type Precollecteur } from '../support/fixtures';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import {
+  CLE_SERVICE, clientAnonyme, clientServiceTest, compte, interrupteurPaiementEnLigne, iso, plans, precollecteur, type Compte, type Precollecteur,
+} from '../support/fixtures';
 
 let A: Precollecteur;
 let B: Precollecteur;
@@ -26,6 +28,8 @@ beforeAll(async () => {
     console.warn('\n⚠️  Tests « paiement en ligne » IGNORÉS : exécuter supabase/migrations/20261006000008_paiement_en_ligne.sql\n');
     return;
   }
+  // Fermé en production depuis la migration 20261217000037 : rouvert le temps de ces tests.
+  await interrupteurPaiementEnLigne(true);
   if (CLE_SERVICE) service = clientServiceTest();
   else console.warn('\n⚠️  Enregistrement d’un paiement confirmé NON testé : SUPABASE_SECRET_KEY absente de apps/web/.env.test.local (jamais sur la production)\n');
 
@@ -38,6 +42,10 @@ beforeAll(async () => {
     .select('id')
     .single();
   factureId = (f.data as { id: string }).id;
+});
+
+afterAll(async () => {
+  await interrupteurPaiementEnLigne(false);
 });
 
 describe('ce qu’aucun compte ne peut faire', () => {

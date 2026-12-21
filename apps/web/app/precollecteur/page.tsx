@@ -258,7 +258,7 @@ export default async function PrecollecteurDashboard({
           className="mb-6 flex items-center justify-between gap-3 rounded-xl border border-terrain-relance/30 bg-terrain-relance/5 px-4 py-3 text-body-sm font-semibold text-terrain-relance"
         >
           <span className="flex items-center gap-2">
-            <Hourglass size={18} /> {nbEspecesAValider} paiement{nbEspecesAValider > 1 ? 's' : ''} en espèces reçu{nbEspecesAValider > 1 ? 's' : ''} par votre équipe à valider
+            <Hourglass size={18} /> {nbEspecesAValider} paiement{nbEspecesAValider > 1 ? 's' : ''} à valider (espèces de votre équipe ou Mobile Money déclaré par un abonné)
           </span>
           <span aria-hidden>→</span>
         </Link>

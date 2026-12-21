@@ -300,6 +300,8 @@ export function messageLisible(e: { message?: string; code?: string; status?: nu
   if (!m) return 'Une erreur est survenue.';
   if (estErreurReseau(err)) return MESSAGE_RESEAU;
   if (/row-level security|permission denied|insufficient privilege/i.test(m)) return 'Action refusée : vos droits ne le permettent pas.';
+  // Un reçu MTN ou Orange ne règle qu'un paiement (migration 20261217000037).
+  if (/paiements_clients_reference_unique/.test(m)) return 'Cet identifiant de transaction est déjà enregistré sur un autre paiement.';
   if (/duplicate key/i.test(m)) return 'Cet élément existe déjà.';
   if (/violates foreign key constraint/i.test(m)) return 'Cet élément est encore utilisé ailleurs.';
   if (/violates check constraint|invalid input (syntax|value)|out of range/i.test(m)) return 'Valeur refusée : vérifiez la saisie.';

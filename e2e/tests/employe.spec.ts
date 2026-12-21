@@ -141,12 +141,12 @@ test.describe('espace employé : de l’invitation à la validation des espèces
     await expect(page.getByText(new RegExp(`position en direct \\(${EMPLOYE} à \\d{2}:\\d{2}\\)`))).toBeVisible();
 
     await page.goto('/precollecteur');
-    await expect(page.getByText(/1 paiement en espèces reçu par votre équipe à valider/)).toBeVisible();
+    await expect(page.getByText(/1 paiement à valider \(espèces de votre équipe/)).toBeVisible();
     await page.goto('/precollecteur/facturation');
-    const aValider = page.locator('section', { hasText: 'Espèces à valider' });
+    const aValider = page.locator('section', { hasText: 'Paiements à valider' });
     await expect(aValider.getByText(new RegExp(`reçu par ${EMPLOYE}`))).toBeVisible();
     await aValider.getByRole('button', { name: 'Valider' }).click();
-    await expect(page.getByText('Espèces à valider')).toHaveCount(0);
+    await expect(page.getByText('Paiements à valider')).toHaveCount(0);
     await page.goto('/precollecteur/clients?filtre=impaye');
     await expect(page.getByRole('link', { name: FOYER })).toHaveCount(0);
     await ctx.close();
