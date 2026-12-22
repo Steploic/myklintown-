@@ -5,6 +5,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import {
+  erreurChoixMoyen,
   instructionsPaiement,
   lienTel,
   moyensTries,
@@ -61,6 +62,26 @@ describe('lien tel:', () => {
     expect(lienTel('*126*4*123456*3500#')).toBe('tel:*126*4*123456*3500%23');
     expect(lienTel('#150*11#')).toBe('tel:%23150*11%23');
     expect(instructionsPaiement(mtnCode, 3500).lien).toBe('tel:*126*4*123456*3500%23');
+  });
+});
+
+describe('choix « Code marchand / Numéro »', () => {
+  it('un numéro de téléphone n’est jamais un code marchand (la base l’accepterait chez Orange)', () => {
+    for (const n of ['699123456', '699 12 34 56', '677 12 34 56', '+237 699 12 34 56', '237699123456']) {
+      expect(erreurChoixMoyen('code_marchand', n)).toMatch(/numéro de téléphone : choisissez « Numéro Mobile Money »/);
+    }
+  });
+
+  it('un code court tapé comme numéro : le message propose « Code marchand »', () => {
+    for (const n of ['123456', '123 456', '45678', '69912345']) {
+      expect(erreurChoixMoyen('numero', n)).toMatch(/choisissez « Code marchand »/);
+    }
+  });
+
+  it('laisse passer un choix cohérent ; la base garde le dernier mot sur le format', () => {
+    for (const code of ['123456', '45678', '123456789012', '512345678']) expect(erreurChoixMoyen('code_marchand', code)).toBeNull();
+    for (const n of ['699 12 34 56', '+237 677 12 34 56', '222 12 34 56', '']) expect(erreurChoixMoyen('numero', n)).toBeNull();
+    expect(erreurChoixMoyen('', '699123456')).toBeNull();
   });
 });
 

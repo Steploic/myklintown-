@@ -22,7 +22,7 @@ export const metadata = { title: 'Moyens de paiement' };
 /** Ce que l'opérateur affiche : aide propre à chacun (pages officielles, 17/12/2026). */
 const AIDE: Record<Operateur, string> = {
   mtn: 'Code marchand MoMo Pay (6 chiffres) : l’abonné paie sans frais et voit votre nom. À demander à MTN (MoMo Pay).',
-  orange: 'Code marchand Orange Money : pour un petit commerce, l’offre OM Asso s’ouvre en composant #150*55# sur votre numéro.',
+  orange: 'Code marchand Orange Money : pour un petit commerce, l’offre OM Asso s’ouvre en composant #150*55# sur votre numéro. Orange vous donne alors un code marchand.',
 };
 
 /**
@@ -76,7 +76,7 @@ export default async function MoyensPaiementPage() {
                   <div className="grid grid-cols-2 gap-2">
                     {(Object.keys(TYPES_MOYEN) as TypeMoyen[]).map((t) => (
                       <label key={t} className="flex min-h-[44px] cursor-pointer items-center gap-2 rounded-md border border-input px-3 text-body-sm">
-                        <input type="radio" name="type" value={t} defaultChecked={(m?.type ?? 'code_marchand') === t} required />
+                        <input type="radio" name="type" value={t} defaultChecked={(m?.type ?? 'numero') === t} required />
                         {TYPES_MOYEN[t]}
                       </label>
                     ))}

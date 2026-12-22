@@ -5,12 +5,14 @@ import { getSupabase, row, rpc, utilisateurCourant } from '@/lib/server';
 import { messageLisible } from '@/lib/format';
 import type { ActionState } from '@/lib/types';
 import type { ResultatDeclaration } from './actions';
+import { erreurChoixMoyen } from './direct';
 import { MESSAGE_VERSEMENT } from './part';
 
 /**
  * Part de MyKlinTown (migration 20261221000038). La base contrôle chaque appel
  * (gérant pour déclarer, équipe pour confirmer, noter, fixer les numéros) ;
- * ces actions ne font que transmettre et traduire les refus.
+ * ces actions ne font que transmettre et traduire les refus, sauf un numéro de
+ * téléphone tapé comme code marchand, que la base accepte (`erreurChoixMoyen`).
  */
 
 const PAGE_PRECOLLECTEUR = '/precollecteur/part-myklintown';
@@ -83,11 +85,15 @@ export async function noterVersementAction(_p: ActionState, fd: FormData): Promi
 /** L'équipe fixe le code marchand ou le numéro où MyKlinTown reçoit les parts. */
 export async function definirMoyenMyklintownAction(_p: ActionState, fd: FormData): Promise<ActionState> {
   if (!(await administrateur())) return REFUS;
+  const type = String(fd.get('type') ?? '');
+  const valeur = String(fd.get('valeur') ?? '');
+  const erreurChoix = erreurChoixMoyen(type, valeur);
+  if (erreurChoix) return { error: erreurChoix };
   const supabase = await getSupabase();
   const { error } = await rpc(supabase, 'definir_moyen_myklintown', {
     p_operateur: String(fd.get('operateur') ?? ''),
-    p_type: String(fd.get('type') ?? ''),
-    p_valeur: String(fd.get('valeur') ?? ''),
+    p_type: type,
+    p_valeur: valeur,
     p_titulaire: String(fd.get('titulaire') ?? ''),
   });
   if (error) return { error: messageLisible(error) };
