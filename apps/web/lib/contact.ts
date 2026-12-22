@@ -8,7 +8,7 @@
  */
 export const CONTACT = {
   ville: 'Yaoundé, Cameroun',
-  appels: ['+237 6 53 56 53 48', '+237 6 90 77 76 63'],
+  appels: ['+237 6 53 56 52 48', '+237 6 90 77 76 63'],
   whatsapp: '+237 6 40 12 90 41',
   email: 'myklintown@gmail.com',
 } as const;

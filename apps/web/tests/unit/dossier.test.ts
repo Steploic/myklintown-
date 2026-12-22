@@ -86,7 +86,7 @@ describe('destination après connexion (session conservée)', () => {
 
 describe('coordonnées publiques', () => {
   it('liens d’appel et WhatsApp sans espaces ni « + » superflus', () => {
-    expect(lienAppel(CONTACT.appels[0])).toBe('tel:+237653565348');
+    expect(lienAppel(CONTACT.appels[0])).toBe('tel:+237653565248');
     expect(lienWhatsApp(CONTACT.whatsapp)).toBe('https://wa.me/237640129041');
   });
 });
