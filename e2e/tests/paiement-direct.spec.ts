@@ -1,6 +1,7 @@
 /**
  * Paiement direct au précollecteur (migration 20261217000037), de bout en bout :
- * le gérant indique son code marchand MTN et son numéro Orange ; l'abonné, par
+ * le gérant indique son code marchand MTN et son numéro Orange (un numéro n'est
+ * jamais pris pour un code marchand, ni l'inverse) ; l'abonné, par
  * le lien de paiement (sans compte), trouve le code USSD prérempli et déclare
  * « J'ai payé » avec l'identifiant du SMS ; le gérant valide ; la facture est
  * réglée. Aucun argent ne passe par MyKlinTown, aucun fournisseur n'est appelé.
@@ -60,16 +61,27 @@ test.describe('paiement direct au précollecteur', () => {
       await expect(page).toHaveURL(/\/precollecteur\/moyens-paiement$/);
 
       const mtn = page.locator('section', { hasText: 'MTN Mobile Money' });
-      await expect(mtn.getByRole('radio', { name: 'Code marchand' })).toBeChecked();
+      // « Numéro » est coché d'avance : un code tapé tel quel est refusé, avec quoi choisir. La saisie reste.
+      await expect(mtn.getByRole('radio', { name: 'Numéro Mobile Money' })).toBeChecked();
       await mtn.getByLabel('Code marchand ou numéro').fill('123 456');
+      await mtn.getByRole('button', { name: 'Enregistrer' }).click();
+      await expect(mtn.getByRole('alert')).toContainText('choisissez « Code marchand »');
+      await expect(mtn.getByLabel('Code marchand ou numéro')).toHaveValue('123 456');
+      await mtn.getByRole('radio', { name: 'Code marchand' }).check();
       await mtn.getByRole('button', { name: 'Enregistrer' }).click();
       await expect(page.getByText(/Enregistré : vos abonnés voient ce moyen de paiement/)).toBeVisible();
       await expect(page.getByText('*126*4*123456*1000#')).toBeVisible();
 
       const orange = page.locator('section', { hasText: 'Orange Money' });
-      await orange.getByRole('radio', { name: 'Numéro Mobile Money' }).check();
+      // Un numéro de téléphone tapé comme code marchand est refusé : rien n'est enregistré.
+      await expect(orange.getByRole('radio', { name: 'Numéro Mobile Money' })).toBeChecked();
+      await orange.getByRole('radio', { name: 'Code marchand' }).check();
       await orange.getByLabel('Code marchand ou numéro').fill('699 00 11 22');
       await orange.getByLabel('Nom affiché au payeur').fill('Concurrent B');
+      await orange.getByRole('button', { name: 'Enregistrer' }).click();
+      await expect(orange.getByRole('alert')).toContainText('C’est un numéro de téléphone');
+      await expect(orange.getByRole('button', { name: /Retirer Orange Money/ })).toHaveCount(0);
+      await orange.getByRole('radio', { name: 'Numéro Mobile Money' }).check();
       await orange.getByRole('button', { name: 'Enregistrer' }).click();
       await expect(orange.getByText(/Enregistré : vos abonnés voient ce moyen de paiement/)).toBeVisible();
       await expect(orange.getByRole('button', { name: /Retirer Orange Money/ })).toBeVisible();

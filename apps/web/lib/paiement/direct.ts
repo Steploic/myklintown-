@@ -39,6 +39,25 @@ export const TYPES_MOYEN: Record<TypeMoyen, string> = {
   numero: 'Numéro Mobile Money',
 };
 
+/**
+ * Le choix « Code marchand / Numéro » contredit la saisie : message à afficher,
+ * sinon null. La base accepte un code marchand Orange de 4 à 12 chiffres, donc
+ * aussi un numéro de téléphone : l'abonné serait envoyé vers #150*11# avec un
+ * numéro. Or Orange donne un code à part (« génération automatique du code
+ * marchand sur le même MSISDN », page officielle relevée le 22/12/2026 :
+ * https://orangemoney.orange.cm/fr/om-partenaires/partenaire-small-business.html).
+ */
+export function erreurChoixMoyen(type: string, valeur: string): string | null {
+  const chiffres = valeur.replace(/\D/g, '');
+  if (type === 'code_marchand' && /^(237)?6\d{8}$/.test(chiffres)) {
+    return 'C’est un numéro de téléphone : choisissez « Numéro Mobile Money ». Le code marchand est un autre code, donné par l’opérateur.';
+  }
+  if (type === 'numero' && /^\d{4,8}$/.test(chiffres)) {
+    return 'Un numéro compte 9 chiffres et commence par 6. Si c’est un code marchand, choisissez « Code marchand ».';
+  }
+  return null;
+}
+
 /** Ordre d'affichage : MTN puis Orange. */
 export function moyensTries(moyens: MoyenEncaissement[]): MoyenEncaissement[] {
   return [...moyens].sort((a, b) => (a.operateur === b.operateur ? 0 : a.operateur === 'mtn' ? -1 : 1));

@@ -13,6 +13,8 @@ Abonné ──MoMo / OM (code USSD prérempli)──▶ Précollecteur (son code
 - Le gérant indique ses moyens dans **Moyens de paiement** (`/precollecteur/moyens-paiement`) :
   un par opérateur, code marchand ou numéro, nom affiché au payeur (table `moyens_encaissement`,
   écrite seulement par `definir_moyen_encaissement` et `retirer_moyen_encaissement`, gérant seul).
+  « Numéro » est coché par défaut, et un numéro de téléphone tapé comme code marchand est refusé
+  (`erreurChoixMoyen`, aussi pour les numéros de MyKlinTown) : la base accepte 4 à 12 chiffres chez Orange.
 - L'abonné paie depuis « Mes factures » ou depuis le lien de paiement (sans compte). Codes relevés le
   17/12/2026 sur les pages officielles : MTN `*126*4*CODE*MONTANT#`, Orange OM Asso `#150*11#`.
   Vers un simple numéro, le menu de l'opérateur (`*126#`, `#150#`). L'iPhone ne compose pas un lien

@@ -7,7 +7,7 @@ import { getSupabase, row, rpc, utilisateurCourant } from '@/lib/server';
 import { clientService } from '@/lib/supabase-service';
 import { actualiserPaiement, demarrerPaiement, PAIEMENT_INDISPONIBLE, paiementEnLigneDisponible } from './service';
 import { DOSSIER_A_VALIDER, precollecteurVerifie, type Canal, type StatutPaiementEnLigne } from './regles';
-import { MESSAGE_DECLARATION } from './direct';
+import { erreurChoixMoyen, MESSAGE_DECLARATION } from './direct';
 import type { ActionState } from '@/lib/types';
 import { messageLisible } from '@/lib/format';
 
@@ -141,11 +141,15 @@ const PAGE_MOYENS = '/precollecteur/moyens-paiement';
 
 /** Le gérant fixe (ou remplace) son code marchand ou son numéro, pour un opérateur. */
 export async function definirMoyenEncaissementAction(_p: ActionState, fd: FormData): Promise<ActionState> {
+  const type = String(fd.get('type') ?? '');
+  const valeur = String(fd.get('valeur') ?? '');
+  const erreurChoix = erreurChoixMoyen(type, valeur);
+  if (erreurChoix) return { error: erreurChoix };
   const supabase = await getSupabase();
   const { error } = await rpc(supabase, 'definir_moyen_encaissement', {
     p_operateur: String(fd.get('operateur') ?? ''),
-    p_type: String(fd.get('type') ?? ''),
-    p_valeur: String(fd.get('valeur') ?? ''),
+    p_type: type,
+    p_valeur: valeur,
     p_titulaire: String(fd.get('titulaire') ?? ''),
   });
   if (error) return { error: messageLisible(error) };
