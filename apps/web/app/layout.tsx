@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from 'next';
 import { Barlow } from 'next/font/google';
 import './globals.css';
 import { BarreNavigation } from '@/components/ui/barre-navigation';
+import { urlSite } from '@/lib/site';
 
 const barlow = Barlow({
   subsets: ['latin'],
@@ -17,7 +18,7 @@ export const metadata: Metadata = {
   },
   description:
     "La plateforme qui réunit précollecteurs de déchets et abonnés : demandes de devis, tournées, factures, relances et preuves de passage. Lancement officiel en décembre 2026.",
-  metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL ?? 'http://localhost:3000'),
+  metadataBase: new URL(urlSite()),
   openGraph: {
     title: 'MyKlinTown',
     description: 'La collecte des déchets, enfin simple et fiable pour tous.',
