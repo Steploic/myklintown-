@@ -1,0 +1,97 @@
+name: Sauvegarde nocturne
+
+# Le plan gratuit de Supabase ne garde aucune sauvegarde : celle-ci la remplace
+# (revue du 21/12/2026). Base (rôles, schéma, données) + fichiers du Storage,
+# chiffrés avec age avant de quitter la machine, gardés 30 jours en artefact.
+# Le dépôt est PUBLIC : les artefacts sont téléchargeables par tout compte
+# GitHub, d'où le chiffrement. La clé privée age ne va jamais sur GitHub.
+# Mise en place et restauration : supabase/sauvegarde/README.md.
+
+on:
+  schedule:
+    - cron: '30 2 * * *' # 3 h 30 à Douala
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sauvegarde
+  cancel-in-progress: false
+
+jobs:
+  sauvegarde:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      SAUVEGARDE_DB_URL: ${{ secrets.SAUVEGARDE_DB_URL }}
+      SUPABASE_URL: ${{ secrets.SAUVEGARDE_SUPABASE_URL }}
+      SUPABASE_SECRET_KEY: ${{ secrets.SAUVEGARDE_SECRET_KEY }}
+      CLE_AGE: ${{ vars.SAUVEGARDE_CLE_AGE }}
+    steps:
+      - name: Configuration
+        id: config
+        run: |
+          manque=""
+          [ -n "$SAUVEGARDE_DB_URL" ] || manque="$manque SAUVEGARDE_DB_URL"
+          [ -n "$SUPABASE_URL" ] || manque="$manque SAUVEGARDE_SUPABASE_URL"
+          [ -n "$SUPABASE_SECRET_KEY" ] || manque="$manque SAUVEGARDE_SECRET_KEY"
+          [ -n "$CLE_AGE" ] || manque="$manque SAUVEGARDE_CLE_AGE"
+          if [ -n "$manque" ]; then
+            echo "::error::Sauvegarde non configurée, rien n'est sauvegardé. Manque :$manque (voir supabase/sauvegarde/README.md)"
+            exit 1
+          fi
+          case "$CLE_AGE" in age1*) ;; *) echo "::error::SAUVEGARDE_CLE_AGE doit être une clé PUBLIQUE age (age1…)"; exit 1 ;; esac
+
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Installation
+        run: pnpm install --frozen-lockfile --ignore-scripts
+      - uses: supabase/setup-cli@v3
+        with:
+          version: 2.119.0
+      - name: Outil de chiffrement (age)
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq age
+
+      - name: Base (rôles, schéma, données)
+        run: |
+          umask 077
+          mkdir -p "$RUNNER_TEMP/sauvegarde/base"
+          cd "$RUNNER_TEMP/sauvegarde/base"
+          supabase db dump --db-url "$SAUVEGARDE_DB_URL" -f roles.sql --role-only
+          supabase db dump --db-url "$SAUVEGARDE_DB_URL" -f schema.sql
+          supabase db dump --db-url "$SAUVEGARDE_DB_URL" -f data.sql --use-copy --data-only
+          # Un dump vide ou tronqué ne doit pas passer pour une sauvegarde.
+          for f in roles.sql schema.sql data.sql; do test -s "$f" || { echo "::error::$f est vide"; exit 1; }; done
+          grep -q 'CREATE TABLE' schema.sql || { echo "::error::schema.sql ne contient aucune table"; exit 1; }
+          grep -q 'COPY ' data.sql || { echo "::error::data.sql ne contient aucune donnée"; exit 1; }
+          wc -c roles.sql schema.sql data.sql
+
+      - name: Fichiers du Storage
+        run: |
+          umask 077
+          node apps/web/scripts/sauvegarde-stockage.mjs "$RUNNER_TEMP/sauvegarde/stockage"
+
+      - name: Archive chiffrée
+        id: archive
+        run: |
+          umask 077
+          nom="myklintown-$(date -u +%Y-%m-%d).tar.gz.age"
+          tar -C "$RUNNER_TEMP/sauvegarde" -czf - . | age -r "$CLE_AGE" -o "$RUNNER_TEMP/$nom"
+          rm -rf "$RUNNER_TEMP/sauvegarde"
+          test -s "$RUNNER_TEMP/$nom"
+          ls -l "$RUNNER_TEMP/$nom"
+          echo "fichier=$RUNNER_TEMP/$nom" >> "$GITHUB_OUTPUT"
+          echo "nom=$nom" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.archive.outputs.nom }}
+          path: ${{ steps.archive.outputs.fichier }}
+          retention-days: 30
+          if-no-files-found: error
+          compression-level: 0
