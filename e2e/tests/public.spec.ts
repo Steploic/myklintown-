@@ -1,3 +1,4 @@
+import { LANCEMENT } from '../../apps/web/lib/lancement';
 import { CLE_SERVICE, clientServiceTest } from '../../apps/web/tests/support/fixtures';
 import { etat, expect, pasDeDebordement, RUN, session, test } from './base';
 
@@ -8,7 +9,7 @@ test.describe('pages publiques', () => {
     await expect(page.getByRole('heading', { level: 1 })).toContainText('La collecte des déchets, enfin simple et fiable pour tous.');
     await expect(page.getByRole('link', { name: /Créer mon espace précollecteur/ })).toHaveAttribute('href', '/signup?role=precollecteur');
     await expect(page.getByRole('link', { name: 'Faire ramasser mes déchets' }).first()).toHaveAttribute('href', '/signup?role=citoyen');
-    await expect(page.getByText('Lancement officiel · décembre 2026').first()).toBeVisible();
+    await expect(page.getByText(`Lancement officiel · ${LANCEMENT}`).first()).toBeVisible();
     // Retours de l'équipe (08/11/2026) : ni grille commune, ni « pilote Yaoundé », ni étape Mairie.
     await expect(page.getByText(/FCFA/)).toHaveCount(0);
     await expect(page.getByText(/pilote/i)).toHaveCount(0);
