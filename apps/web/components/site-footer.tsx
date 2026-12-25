@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { Logo } from '@myklintown/ui';
 import { CONTACT, lienAppel, lienWhatsApp } from '@/lib/contact';
+import { LANCEMENT } from '@/lib/lancement';
 
 export function SiteFooter() {
   return (
@@ -57,7 +58,7 @@ export function SiteFooter() {
       <div className="border-t border-white/10">
         <div className="container flex min-h-12 flex-wrap items-center justify-between gap-x-4 gap-y-1 py-3 text-small text-white/50">
           <span>© {new Date().getFullYear()} MyKlinTown</span>
-          <span>Lancement officiel · décembre 2026</span>
+          <span>Lancement officiel · {LANCEMENT}</span>
         </div>
       </div>
     </footer>

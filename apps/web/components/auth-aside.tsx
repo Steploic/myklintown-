@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { Check } from 'lucide-react';
 import { Logo } from '@myklintown/ui';
 import { PixelDots } from '@/components/ui/blocks';
+import { LANCEMENT } from '@/lib/lancement';
 
 /** Panneau de marque des pages d'authentification (grands écrans). */
 export function AuthAside({ titre, points }: { titre: string; points: string[] }) {
@@ -22,7 +23,7 @@ export function AuthAside({ titre, points }: { titre: string; points: string[] }
           ))}
         </ul>
       </div>
-      <p className="relative text-small text-white/50">Lancement officiel · décembre 2026</p>
+      <p className="relative text-small text-white/50">Lancement officiel · {LANCEMENT}</p>
     </div>
   );
 }
