@@ -5,8 +5,10 @@ import {
   criteres,
   detail,
   evaluer,
+  finPilote,
   libelleCible,
   moisCourant as moisMesure,
+  numeroMois,
   perimetresDisponibles,
   perimetreValide,
   pourcent,
@@ -124,6 +126,32 @@ describe('cibles', () => {
   });
 });
 
+describe('pilote prolongé au-delà des cibles (réglage pilote_periode)', () => {
+  const PROLONGE = { debut: '2026-10-01', fin: '2027-03-31' };
+
+  it('numérote les mois depuis le début du pilote, cibles ou non', () => {
+    expect(['2026-10-01', '2026-12-01', '2027-01-01', '2027-03-01'].map((m) => numeroMois(PROLONGE, m))).toEqual([1, 3, 4, 6]);
+    // Un pilote qui commence en cours de mois : son premier mois est M1.
+    expect(numeroMois({ debut: '2026-11-16' }, '2026-11-16')).toBe(1);
+    expect(numeroMois({ debut: '2026-11-16' }, '2027-01-01')).toBe(3);
+  });
+
+  it('un mois sans cible : « à fixer », et aucun verdict', () => {
+    const janvier = rangMois(CIBLES, '2027-01-01');
+    for (const d of INDICATEURS) {
+      expect(libelleCible(CIBLES, d.cle, janvier, 12.5), d.cle).toBe('à fixer');
+      expect(evaluer(d, 1, cibleDe(CIBLES, d.cle, janvier, 12.5), 'clos'), d.cle).toBe('sans_cible');
+    }
+    // Aucune cible en base : rien à annoncer.
+    expect(libelleCible(null, 'taux_paiement', -1, null)).toBe('—');
+  });
+
+  it('les critères se jugent à la fin du pilote, telle que réglée', () => {
+    expect(finPilote({ pilote: PROLONGE })).toBe('31 mars 2027');
+    expect(finPilote({ pilote: { debut: '2026-10-01', fin: '2026-12-31' } })).toBe('31 décembre 2026');
+  });
+});
+
 describe('verdict', () => {
   it('plus haut = mieux, plus bas = mieux', () => {
     expect(evaluer(def('taux_paiement'), 0.7, 0.7, 'clos')).toBe('atteint');
@@ -184,6 +212,8 @@ describe('critères de réussite C1 à C4', () => {
 
     const [c1, c2, c3, c4] = criteres(t);
     expect(c1).toMatchObject({ code: 'C1', chip: 'chip-ok' });
+    expect(c1?.enonce).toContain('abonnés actifs au 31 décembre 2026');
+    expect(criteres({ ...t, pilote: { debut: '2026-10-01', fin: '2027-03-31' } })[0]?.enonce).toContain('abonnés actifs au 31 mars 2027');
     expect(c2).toMatchObject({ code: 'C2', chip: 'chip-relance', etat: '78 % ce mois-ci' });
     expect(c3).toMatchObject({ code: 'C3', chip: 'chip-ok' });
     expect(c4?.chip).toBe('chip-relance');

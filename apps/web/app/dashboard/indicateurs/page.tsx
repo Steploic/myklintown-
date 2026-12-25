@@ -5,7 +5,7 @@ import { Criteres, GrilleMoisCourant, Methode, OngletsPerimetre, SuiviHebdo, Tab
 import { accesCommunes } from '@/lib/mairie/communes';
 import { getSupabase, row, rpc } from '@/lib/server';
 import { dateFr, nombre } from '@/lib/format';
-import { moisCourant, perimetresDisponibles, perimetreValide, rangMois, type TableauIndicateurs } from '@/lib/indicateurs';
+import { finPilote, moisCourant, numeroMois, perimetresDisponibles, perimetreValide, type TableauIndicateurs } from '@/lib/indicateurs';
 
 export const metadata = { title: 'Indicateurs du pilote' };
 
@@ -33,7 +33,7 @@ export default async function IndicateursPage({ searchParams }: { searchParams: 
         titre="Indicateurs du pilote"
         sousTitre={
           t
-            ? `Pilote du ${dateFr(t.pilote.debut, { day: 'numeric', month: 'long' })} au ${dateFr(t.pilote.fin, { day: 'numeric', month: 'long', year: 'numeric' })} · les 8 indicateurs du livrable Technipole, calculés sur les données réelles.`
+            ? `Pilote du ${dateFr(t.pilote.debut, { day: 'numeric', month: 'long', year: 'numeric' })} au ${dateFr(t.pilote.fin, { day: 'numeric', month: 'long', year: 'numeric' })} · les 8 indicateurs du livrable Technipole, calculés sur les données réelles.`
             : 'Les 8 indicateurs du livrable Technipole, calculés sur les données réelles.'
         }
         actions={
@@ -70,7 +70,7 @@ export default async function IndicateursPage({ searchParams }: { searchParams: 
 
           {courant?.valeurs ? (
             <Section
-              titre={`${courant.etat === 'en_cours' ? 'Mois en cours' : 'Dernier mois'} : ${dateFr(courant.debut, { month: 'long', year: 'numeric' })} (M${rangMois(t.cibles, courant.debut) + 1})`}
+              titre={`${courant.etat === 'en_cours' ? 'Mois en cours' : 'Dernier mois'} : ${dateFr(courant.debut, { month: 'long', year: 'numeric' })} (M${numeroMois(t.pilote, courant.debut)})`}
               sousTitre={`Mesuré au ${dateFr(courant.valeurs.mesure_au, { day: 'numeric', month: 'long' })} · ${nombre(courant.valeurs.precollecteurs_actifs)} précollecteur${courant.valeurs.precollecteurs_actifs > 1 ? 's' : ''} avec des abonnés inscrits · cibles de fin de mois`}
             >
               <GrilleMoisCourant t={t} mois={courant} />
@@ -95,8 +95,8 @@ export default async function IndicateursPage({ searchParams }: { searchParams: 
           </Section>
 
           <Section
-            titre="Critères de réussite au 31 décembre"
-            sousTitre="Livrable Technipole, chapitre 1.3 : le pilote est concluant si les quatre sont tenus."
+            titre={`Critères de réussite au ${finPilote(t)}`}
+            sousTitre="Livrable Technipole, chapitre 1.3, jugés à la fin du pilote : il est concluant si les quatre sont tenus."
             className="mt-6"
             flush
           >

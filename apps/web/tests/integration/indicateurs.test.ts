@@ -8,12 +8,13 @@
  * (supabase/tests-securite/indicateurs.test.mjs).
  * Ignorés, avec la consigne, tant que la migration n'est pas exécutée.
  */
-import { beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   avecCommunesMairie,
   clientAnonyme,
   COMMUNE_TEST,
   compte,
+  finDuPilote,
   mairie,
   passagesFaitsDeTest,
   plans,
@@ -50,6 +51,11 @@ beforeAll(async () => {
 });
 
 describe('tableau des indicateurs', () => {
+  let finAvant: string | null = null;
+  afterAll(async () => {
+    if (finAvant) await finDuPilote(finAvant);
+  });
+
   it('la Mairie le lit (sa commune) : 3 mois, les cibles du livrable, les relevés hebdomadaires', async ({ skip }) => {
     if (!migration || !M.promue) skip();
     const { data, error } = await M.sb.rpc('indicateurs_pilote', { p_perimetre: perimetreMairie });
@@ -93,6 +99,8 @@ describe('tableau des indicateurs', () => {
 
   it('un passage réalisé aujourd’hui entre dans la semaine en cours', async ({ skip }) => {
     if (!migration || !M.promue) skip();
+    // Le pilote de la base de test finit au 31/12/2026 : il court le temps de l'essai, quel que soit le jour.
+    finAvant = await finDuPilote(new Date(Date.now() + 31 * 864e5).toISOString().slice(0, 10));
     const avant = ((await M.sb.rpc('indicateurs_pilote', { p_perimetre: perimetreMairie })).data as TableauIndicateurs).semaine_en_cours;
     if (!avant) skip(); // hors de la période du pilote
 
