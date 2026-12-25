@@ -12,6 +12,7 @@ import {
   detail,
   evaluer,
   libelleCible,
+  numeroMois,
   rangMois,
   valeurDe,
   type DefIndicateur,
@@ -119,9 +120,9 @@ export function TableauMensuel({ t }: { t: TableauIndicateurs }) {
         <thead>
           <tr>
             <th>Indicateur</th>
-            {t.mois.map((m, i) => (
+            {t.mois.map((m) => (
               <th key={m.debut} className="text-right">
-                {nomMois(m.debut)} (M{rangMois(t.cibles, m.debut) + 1 || i + 1})
+                {nomMois(m.debut)} (M{numeroMois(t.pilote, m.debut)})
                 <span className="block font-normal normal-case tracking-normal">{ETATS_MOIS[m.etat]}</span>
               </th>
             ))}

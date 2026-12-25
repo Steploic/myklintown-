@@ -1,5 +1,5 @@
 import fs from 'node:fs';
-import { communeId, mairie } from '../../apps/web/tests/support/fixtures';
+import { communeId, finDuPilote, mairie } from '../../apps/web/tests/support/fixtures';
 import { expect, etat, SANS_MIGRATION_0011, session, test } from './base';
 
 test.describe.configure({ mode: 'serial' });
@@ -35,7 +35,7 @@ test('indicateurs du pilote : les 8 indicateurs, les périmètres, les exports',
   const mensuel = page.getByTestId('tableau-mensuel');
   await expect(mensuel.getByRole('columnheader', { name: /octobre 2026/ })).toBeVisible();
   await expect(mensuel.getByRole('columnheader', { name: /décembre 2026/ })).toBeVisible();
-  await expect(page.getByText('Critères de réussite au 31 décembre')).toBeVisible();
+  await expect(page.getByText('Critères de réussite au 31 décembre 2026')).toBeVisible();
 
   const onglets = page.getByRole('navigation', { name: 'Périmètre' });
   let perimetre = 'douala';
@@ -60,6 +60,30 @@ test('indicateurs du pilote : les 8 indicateurs, les périmètres, les exports',
   expect(csv).toContain('Taux de paiement effectif');
   const [semaines] = await Promise.all([page.waitForEvent('download'), page.getByRole('link', { name: /Relevés hebdomadaires \(CSV\)/ }).click()]);
   expect(fs.readFileSync((await semaines.path())!, 'utf8')).toContain('Début;Fin;Abonnés inscrits');
+});
+
+test('indicateurs : un pilote prolongé au-delà de ses cibles garde des mois numérotés et des critères à jour', async ({ page }) => {
+  test.skip(!etat().migration0011, SANS_MIGRATION_0011);
+  const avant = await finDuPilote('2027-03-31');
+  test.skip(!avant, 'Réglage « pilote_periode » absent, ou pas de clé de la base de test');
+  try {
+    await page.goto('/dashboard/indicateurs');
+    const mensuel = page.getByTestId('tableau-mensuel');
+    for (const mois of [/décembre 2026 \(M3\)/, /janvier 2027 \(M4\)/, /mars 2027 \(M6\)/]) {
+      await expect(mensuel.getByRole('columnheader', { name: mois })).toBeVisible();
+    }
+    // 8 indicateurs × 3 mois sans cible, plus le coût de décembre (« à fixer » dans le livrable).
+    await expect(mensuel.getByText('cible à fixer')).toHaveCount(25);
+    await expect(page.getByRole('heading', { name: 'Critères de réussite au 31 mars 2027' })).toBeVisible();
+    await expect(page.getByText(/abonnés actifs au 31 mars 2027/)).toBeVisible();
+
+    // Le mois affiché en tête suit la date du jour : M3 en décembre, M4 en janvier… M6 une fois le pilote fini.
+    const [annee, mois] = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Douala' }).format(new Date()).split('-').map(Number);
+    const numero = Math.min((annee! - 2026) * 12 + mois! - 9, 6);
+    await expect(page.getByRole('heading', { name: new RegExp(`^(Mois en cours|Dernier mois) : .+ \\(M${numero}\\)$`) })).toBeVisible();
+  } finally {
+    await finDuPilote(avant!);
+  }
 });
 
 test('l’ancienne page « rapports » mène aux indicateurs', async ({ page }) => {
