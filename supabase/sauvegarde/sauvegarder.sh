@@ -32,6 +32,7 @@ inventaire() { sql -f "$ICI/inventaire.sql" | LC_ALL=C sort; }
 for v in DB_URL SUPABASE_URL SUPABASE_SECRET_KEY CLE_AGE; do
   [ -n "${!v:-}" ] || erreur "Réglage manquant : $v (voir supabase/sauvegarde/README.md)"
 done
+for o in supabase psql node age; do command -v "$o" > /dev/null || erreur "Programme manquant : $o"; done
 for cle in $CLE_AGE; do
   case "$cle" in age1*) ;; *) erreur "CLE_AGE attend une clé PUBLIQUE age (age1…)" ;; esac
 done

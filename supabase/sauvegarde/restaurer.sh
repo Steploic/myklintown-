@@ -21,6 +21,7 @@ ARCHIVE="${1:?Usage : restaurer.sh <archive.tar.gz.age> <clé-privée>}"
 CLE="${2:?Usage : restaurer.sh <archive.tar.gz.age> <clé-privée>}"
 erreur() { echo "${GITHUB_ACTIONS:+::error::}$1"; exit 1; }
 for v in DB_URL SUPABASE_URL SUPABASE_SECRET_KEY; do [ -n "${!v:-}" ] || erreur "Réglage manquant : $v"; done
+for o in age psql node; do command -v "$o" > /dev/null || erreur "Programme manquant : $o (voir README.md, « Restaurer »)"; done
 # « tr » : psql termine ses lignes par CR LF sous Windows.
 sql() { psql "$DB_URL" -X -q -v ON_ERROR_STOP=1 -At "$@" | tr -d '\r'; }
 faite() { [ "$(sql -c "select count(*) from restauration.etapes where nom = '$1'")" = 1 ]; }

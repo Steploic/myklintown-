@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Essai de bout en bout, sur une base JETABLE (.github/workflows/essai-sauvegarde.yml).
+ * Témoins de l'essai (essai.sh), sur une base JETABLE.
  *
  *   node essai.mjs preparer  <témoin.json>   avant la sauvegarde : un compte, trois fichiers
  *   node essai.mjs controler <témoin.json>   après la restauration : les retrouve-t-on ?

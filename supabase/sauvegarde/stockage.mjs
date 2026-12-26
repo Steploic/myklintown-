@@ -39,7 +39,7 @@ async function demander(adr, options = {}) {
       echec = `réponse ${r.status}`;
       if (r.status < 500 && r.status !== 429) break;
     } catch (e) {
-      echec = e.cause?.code ?? e.name;
+      echec = `pas de réponse (${e.cause?.code ?? e.cause?.message ?? e.message})`;
     }
     await new Promise((ok) => setTimeout(ok, 1000 * essai));
   }

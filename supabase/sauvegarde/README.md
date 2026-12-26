@@ -137,5 +137,7 @@ dit à quoi correspond chaque fichier. Effacer le dossier ensuite.
 - Chaque nuit recopie tous les fichiers. L'offre gratuite de Supabase compte 5 Go de
   trafic par mois : au-delà d'environ 150 Mo de fichiers, passer à l'offre Pro ou ne
   recopier que les nouveaux.
+- Une donnée effacée en production (une pièce d'identité, par exemple) reste jusqu'à un
+  an dans les archives mensuelles : à dire dans la politique de confidentialité.
 - L'archive ne contient pas les réglages du tableau de bord Supabase (e-mails,
   adresses autorisées) ni les variables de Vercel.
