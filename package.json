@@ -2,7 +2,7 @@
   "name": "myklintown",
   "version": "0.1.0",
   "private": true,
-  "description": "MyKlinTown — Plateforme de digitalisation de la gestion des déchets pour la Mairie de Yaoundé III",
+  "description": "MyKlinTown — Plateforme qui réunit précollecteurs de déchets et abonnés",
   "scripts": {
     "build": "turbo run build",
     "dev": "turbo run dev",

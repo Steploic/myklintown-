@@ -1,66 +1,64 @@
 # MyKlinTown
 
-Plateforme de digitalisation de la chaîne de valeur de gestion des déchets pour la **Mairie de Yaoundé III** (Cameroun).
+Plateforme web qui réunit les précollecteurs de déchets et leurs abonnés, au Cameroun. Le précollecteur gère ses abonnés, ses tournées, ses factures et son équipe. L'abonné suit ses passages, paie et signale un problème. Rien à installer : un navigateur suffit, sur téléphone comme sur ordinateur.
 
-## Vision
+Site : <https://myklintown-web.vercel.app>
 
-Suivre 100 000+ ménages, optimiser les tournées de collecte, et fournir une marketplace B2B aux recycleurs — en partant des structures de pré-collecte existantes.
+## Les espaces
 
-## Architecture
-
-Monorepo Turborepo. Une seule application Next.js avec route groups par portail :
-
-| Route | Portail | Cible |
+| Adresse | Pour qui | Ce qu'on y fait |
 |---|---|---|
-| `/` | Landing publique | Visiteurs |
-| `/citoyen` | App Citoyen | Ménages abonnés |
-| `/collecteur` | App Collecteur | Éboueurs / chauffeurs |
-| `/dashboard` | Dashboard Mairie | Chef de service Hygiène |
-| `/enterprise` | Plateforme B2B | Recycleurs partenaires |
+| `/` | Tout le monde | Découvrir le service, chercher un précollecteur, payer par un lien |
+| `/citoyen` | Abonnés | Demander un devis, confirmer un passage, payer, signaler |
+| `/precollecteur` | Gérants | Abonnés, tournées, factures, équipe, zones, dossier |
+| `/employe` | Chauffeurs et ramasseurs | Tournée du jour, scan des étiquettes QR, espèces ; fonctionne sans réseau |
+| `/dashboard` | Équipe MyKlinTown | Vérification des dossiers, supervision, indicateurs |
+
+## Technique
+
+- **Next.js 15** (App Router), React 19 et TypeScript, hébergés sur Vercel
+- **Supabase** : Postgres avec PostGIS, authentification et stockage
+- **Tailwind CSS**, police Barlow, cartes **Leaflet** et OpenStreetMap
+- Monorepo **pnpm** et **Turborepo**
 
 ```
-myklintown/
-├── apps/
-│   └── web/                  # Next.js 15 — toutes les apps web
-├── packages/
-│   ├── ui/                   # Composants partagés (shadcn/ui)
-│   ├── db/                   # Client Supabase typé
-│   ├── types/                # Types domaine
-│   └── config/               # Tailwind preset, ESLint, TS config
-└── supabase/
-    ├── migrations/           # Schéma SQL versionné
-    └── seed.sql              # Données de démo
+apps/web/                  l'application
+packages/                  composants, client Supabase, types et réglages partagés
+e2e/                       tests dans un navigateur (Playwright)
+supabase/migrations/       structure et règles de la base, numérotées
+supabase/tests-securite/   tests de la base, hors ligne
+docs/CHARTE.md             charte graphique
 ```
 
-## Stack
+L'essentiel des règles métier et des droits est **dans la base** : règles par ligne (RLS), fonctions et déclencheurs. Une erreur d'écran n'ouvre donc aucune donnée.
 
-- **Next.js 15** (App Router) + TypeScript
-- **Tailwind CSS** + **shadcn/ui** + **Barlow**
-- **Supabase** : Postgres (PostGIS) + Auth + Realtime + Storage
-- **Leaflet + OpenStreetMap** pour la cartographie
-- **Turborepo** + **pnpm**
+## Démarrer
 
-## Démarrage
+Il faut Node 20 ou plus récent, et pnpm.
 
 ```bash
 pnpm install
-cp apps/web/.env.example apps/web/.env.local  # remplir les clés Supabase
-pnpm dev
+cp apps/web/.env.example apps/web/.env.local   # puis remplir les clés Supabase
+pnpm dev                                       # http://localhost:3000
 ```
 
-L'app démarre sur http://localhost:3000.
+Utiliser un projet Supabase à soi, jamais la base de production.
 
-## Charte graphique
+## Tester
 
-Voir [docs/CHARTE.md](docs/CHARTE.md). Couleurs principales :
+| Commande | Quoi |
+|---|---|
+| `pnpm test`, depuis `apps/web` | Tests unitaires |
+| `npm test`, depuis `supabase/tests-securite` | Droits et règles de la base, toutes les migrations rejouées en local |
+| Automatique, à chaque pull request | Les deux précédents, plus l'intégration et le navigateur, sur une base jetable |
 
-- Bleu Primaire `#1B3F63` (Confiance/Mairie)
-- Vert Primaire `#4FA36A` (Écologie/Succès)
-- Police : Barlow (Google Fonts)
+Détails dans [apps/web/tests/README.md](apps/web/tests/README.md) et [supabase/tests-securite/README.md](supabase/tests-securite/README.md).
 
-## Équipe
+## Modifier la base
 
-- **PETNGA** — Développement web
-- ESSOMBA — Web (binôme)
-- TSANGA, MAMIA, FABRICE — Mobile Flutter
-- MEYONG, MFOULOU — Dashboard (collaboration initiale)
+Chaque changement passe par un nouveau fichier numéroté dans `supabase/migrations/`, qui peut être rejoué sans dommage. Une migration déjà jouée ne se modifie plus : on en écrit une autre.
+
+## À savoir
+
+- Ce dépôt est **public** : aucune clé, aucune donnée personnelle, aucun document de la société. Le dossier `docs/` est ignoré par git, sauf les fichiers cités dans [docs/README.md](docs/README.md).
+- `MOBILE_SPEC.md` date de mai 2026 et décrit un ancien projet. Il est gardé pour mémoire.
