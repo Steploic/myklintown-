@@ -53,6 +53,9 @@ jobs:
           version: 2.119.0
       - name: Base de test locale (toutes les migrations)
         run: |
+          # Les ports de la base sont dans la plage que Linux prête aux connexions
+          # sortantes : sans cette réserve, l'un d'eux est parfois déjà pris.
+          sudo sysctl -w net.ipv4.ip_local_reserved_ports=54320-54329
           # Services inutiles aux tests écartés : démarrage plus court.
           supabase start -x studio,postgres-meta,imgproxy,edge-runtime,logflare,vector
           eval "$(supabase status -o env)"
@@ -91,6 +94,14 @@ jobs:
         if: matrix.suite == 'e2e'
         run: pnpm test:e2e
         working-directory: apps/web
+      # Les tests navigateur laissent de vrais comptes, abonnés, factures, passages et
+      # photos (ceux d'intégration effacent les leurs). Cette base est sauvegardée,
+      # détruite, puis restaurée dans un projet vide : rien ne doit manquer.
+      - name: Essai de la sauvegarde et de la restauration
+        if: matrix.suite == 'e2e'
+        run: |
+          sudo apt-get install -y -q age > /dev/null
+          bash supabase/sauvegarde/essai.sh
       - name: Rapport Playwright
         if: matrix.suite == 'e2e' && !cancelled()
         uses: actions/upload-artifact@v7
