@@ -126,8 +126,8 @@ dit à quoi correspond chaque fichier. Effacer le dossier ensuite.
 
 ## Vérifier que cela marche vraiment
 
-- **À chaque PR**, la CI sauvegarde la base remplie par les tests, la détruit, repart
-  d'un projet vide, restaure, et exige une base identique (`essai.sh`).
+- **À chaque PR**, la CI sauvegarde la base remplie par les tests navigateur, la
+  détruit, repart d'un projet vide, restaure, et exige une base identique (`essai.sh`).
 - **Tous les trois mois**, et une première fois dès la mise en service : restaurer une
   vraie archive dans un projet Supabase provisoire, s'y connecter, puis le supprimer.
   C'est le seul essai qui prouve que la clé privée est la bonne.
