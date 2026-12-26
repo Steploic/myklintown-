@@ -51,7 +51,8 @@ select 'droits ' || o.nom || ' | ' || coalesce((
            from (select case when a.grantee = 0 then 'PUBLIC' else pg_get_userbyid(a.grantee) end as qui,
                         string_agg(a.privilege_type, ',' order by a.privilege_type) as quoi
                    from aclexplode(o.acl) a
-                  where a.grantee = 0 or pg_get_userbyid(a.grantee) in ('anon', 'authenticated', 'service_role')
+                  where pg_get_userbyid(a.grantee) in ('anon', 'authenticated', 'service_role')
+                     or a.grantee = 0 and o.catalogue <> 'pg_namespace'::regclass
                   group by 1) r), '-')
   from objets o
  where o.nspname !~ '^(pg_|_)'

@@ -33,6 +33,14 @@ etape() {
   fi
 }
 
+# Ce qui doit se retrouver à l'identique. Les tables de Supabase changent avec ses
+# versions : pour elles, seul compte le nombre de comptes, de seaux et de fichiers.
+comparable() {
+  awk -F' [|] ' '
+    /^table (auth|storage)[.]/ { if ($1 ~ /[.](users|identities|buckets|objects)$/) print $1 " | " $2; next }
+    { print }' "$1" | LC_ALL=C sort
+}
+
 travail="$(mktemp -d)"
 trap 'rm -rf "$travail"' EXIT
 
@@ -83,8 +91,10 @@ echo "4/5 Fichiers"
 node "$ICI/stockage.mjs" restaurer "$travail/fichiers"
 
 echo "5/5 Contrôle"
-sql -f "$ICI/inventaire.sql" | LC_ALL=C sort > "$travail/apres.txt"
-LC_ALL=C comm -23 "$travail/INVENTAIRE.txt" "$travail/apres.txt" > "$travail/ecarts.txt"
+sql -f "$ICI/inventaire.sql" > "$travail/inventaire.txt"
+comparable "$travail/INVENTAIRE.txt" > "$travail/avant.txt"
+comparable "$travail/inventaire.txt" > "$travail/apres.txt"
+LC_ALL=C comm -23 "$travail/avant.txt" "$travail/apres.txt" > "$travail/ecarts.txt"
 if [ -s "$travail/ecarts.txt" ]; then
   # Noms d'objets, nombres, empreintes et droits : aucune donnée.
   echo "Attendu :"
@@ -97,4 +107,4 @@ sql -F ' | ' -f "$travail/EMPREINTE_SCHEMA.sql" > "$travail/empreinte.txt"
 grep -v '^INFO' "$travail/empreinte.txt" || true
 grep -q '^OK | ' "$travail/empreinte.txt" || erreur "La structure restaurée diffère de celle attendue."
 sql -c 'set client_min_messages = error' -c 'drop schema restauration cascade'
-echo "OK : $(grep -c '^table ' "$travail/INVENTAIRE.txt") tables, $(grep -c '^droits ' "$travail/INVENTAIRE.txt") droits d'accès et tous les fichiers sont identiques à la sauvegarde."
+echo "OK : $(grep -c '^table ' "$travail/avant.txt") tables, $(grep -c '^droits ' "$travail/avant.txt") droits d'accès et tous les fichiers sont identiques à la sauvegarde."

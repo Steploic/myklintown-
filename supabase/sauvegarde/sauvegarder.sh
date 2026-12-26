@@ -50,7 +50,10 @@ inventaire > "$travail/avant.txt"
 cd "$contenu/base"
 supabase db dump --db-url "$DB_URL" --role-only -f roles.sql
 supabase db dump --db-url "$DB_URL" -f structure.sql
-supabase db dump --db-url "$DB_URL" --data-only --use-copy -f donnees.sql
+# Trois tables de Supabase (stockage de vecteurs et d'analyses) sont fermées en
+# écriture, donc impossibles à recharger. Nous ne nous en servons pas.
+supabase db dump --db-url "$DB_URL" --data-only --use-copy -f donnees.sql \
+  -x storage.buckets_vectors -x storage.vector_indexes -x storage.buckets_analytics
 inventaire > "$travail/apres.txt"
 # Un export vide ou tronqué ne doit pas passer pour une sauvegarde.
 for f in roles.sql structure.sql donnees.sql; do [ -s "$f" ] || erreur "$f est vide"; done
@@ -64,6 +67,10 @@ wc -c roles.sql structure.sql donnees.sql
 cd "$contenu"
 LC_ALL=C comm -12 "$travail/avant.txt" "$travail/apres.txt" > INVENTAIRE.txt
 grep -q '^table ' INVENTAIRE.txt || erreur "Inventaire vide"
+if grep -E '^table storage\.(buckets_vectors|vector_indexes|buckets_analytics) \| [1-9]' "$travail/apres.txt"; then
+  echo "::error::Cette table du stockage contient des données, et la sauvegarde ne la prend pas."
+  code=3
+fi
 echo "$(grep -c '^table ' INVENTAIRE.txt) tables contrôlables sur $(grep -c '^table ' "$travail/apres.txt"), $(awk -F' [|] ' '/^table /{n += $2} END {print n + 0}' INVENTAIRE.txt) lignes"
 # La restauration rejoue ces migrations : la base doit leur correspondre.
 cp -R "$SUPABASE/migrations" "$SUPABASE/EMPREINTE_SCHEMA.sql" .

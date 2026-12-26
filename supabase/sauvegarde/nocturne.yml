@@ -1,0 +1,46 @@
+# À placer dans le dépôt PRIVÉ des sauvegardes : .github/workflows/sauvegarde.yml
+# (ici, il ne se lance pas). Mise en service : README.md de ce dossier.
+#
+# Pourquoi un dépôt privé ? Les archives sont chiffrées, mais le dépôt de
+# l'application est public : tout le monde pourrait les télécharger et les garder.
+# GitHub arrête aussi les tâches planifiées d'un dépôt public après 60 jours calmes.
+name: Sauvegarde de la nuit
+
+on:
+  schedule:
+    - cron: '30 2 * * *' # 3 h 30 à Yaoundé
+  workflow_dispatch:
+
+# Écrire : ranger l'archive dans les « Releases » de ce dépôt privé.
+permissions:
+  contents: write
+
+concurrency:
+  group: sauvegarde
+  cancel-in-progress: false
+
+jobs:
+  sauvegarde:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      # Les scripts, relus et testés dans le dépôt de l'application.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: Steploic/myklintown-
+          ref: main
+          persist-credentials: false
+      - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13 # v3
+        with:
+          version: 2.119.0
+      - name: Outil de chiffrement
+        run: sudo apt-get update -q > /dev/null && sudo apt-get install -y -q age > /dev/null
+      - name: Sauvegarder, ranger, retirer les anciennes
+        run: bash supabase/sauvegarde/nuit.sh
+        env:
+          DB_URL: ${{ secrets.DB_URL }}
+          SUPABASE_URL: https://xglomngvjsgbwobiwfqp.supabase.co
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+          CLE_AGE: ${{ vars.CLE_AGE }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
