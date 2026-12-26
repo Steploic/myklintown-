@@ -47,18 +47,20 @@ séparées par une espace : chacun peut restaurer sans l'autre.
 
 ### 2. L'adresse de la base
 
-Supabase → projet `myklintown` → bouton **Connect** → **Session pooler** → copier
-l'adresse, et y remplacer `[YOUR-PASSWORD]` par le mot de passe de la base.
+Ouvrir [Connect → Session pooler](https://supabase.com/dashboard/project/xglomngvjsgbwobiwfqp?showConnect=true&method=session),
+copier l'adresse (`postgresql://postgres.…pooler.supabase.com:5432/postgres`), et y
+remplacer le mot de passe entre crochets par celui de la base.
 
-Mot de passe inconnu ? **Database → Settings → Reset database password**. Le site ne
-s'en sert pas : il n'y a pas de coupure. Choisir des lettres et des chiffres
-seulement, car un caractère spécial casserait l'adresse.
+Mot de passe inconnu ? En choisir un nouveau dans
+[Database access → Password access](https://supabase.com/dashboard/project/xglomngvjsgbwobiwfqp/database/settings#database-password).
+Le site ne s'en sert pas : il n'y a pas de coupure. Prendre des lettres et des
+chiffres seulement, car un caractère spécial casserait l'adresse.
 
 ### 3. Une clé secrète réservée à la sauvegarde
 
-Supabase → **Project Settings → API Keys** → nouvelle clé secrète, nommée
-`sauvegarde`. Elle sert à lire les fichiers. Séparée des autres, elle peut être
-retirée sans toucher au site.
+Dans [Project Settings → API Keys](https://supabase.com/dashboard/project/xglomngvjsgbwobiwfqp/settings/api-keys),
+créer une clé secrète (`sb_secret_…`) nommée `sauvegarde`. Elle sert à lire les
+fichiers. Séparée des autres, elle peut être retirée sans toucher au site.
 
 ### 4. Les ranger dans le dépôt privé
 

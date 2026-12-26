@@ -33,9 +33,11 @@ titre "Base de départ"
 reglages "$RACINE"
 node "$ICI/essai.mjs" preparer "$essai/temoin.json"
 inventaire > "$essai/avant.txt"
-pleines="$(awk -F' [|] ' '/^table / && $2 > 0' "$essai/avant.txt" | wc -l)"
-echo "$pleines tables remplies"
-[ "$pleines" -ge "${ESSAI_TABLES_MINIMUM:-40}" ] || erreur "Base de départ trop vide : l'essai ne prouverait rien."
+echo "$(grep -cE '^table [^|]+ \| [1-9]' "$essai/avant.txt") tables remplies"
+# Un essai sur une base vide ne prouverait rien : les tests viennent de la remplir.
+for t in auth.users storage.objects public.profiles public.entreprises public.clients public.factures public.paiements_clients public.tournees_precollecte public.collectes; do
+  grep -qE "^table $t \| [1-9]" "$essai/avant.txt" || erreur "Base de départ trop vide : aucune ligne dans $t."
+done
 
 titre "Sauvegarde, comme chaque nuit"
 age-keygen -o "$essai/cle.txt" 2> /dev/null
