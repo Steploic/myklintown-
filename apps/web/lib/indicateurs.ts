@@ -6,7 +6,7 @@
  * ce module ne fait que les présenter et les comparer.
  */
 
-import { fcfa, nombre } from './format';
+import { dateFr, fcfa, nombre } from './format';
 
 /**
  * 'pilote', 'yaounde', 'douala' (administrateur), ou le code d'une commune
@@ -248,7 +248,16 @@ export function valeurDe(v: ValeursKpi | null | undefined, cle: CleIndicateur): 
   }
 }
 
-/** Rang du mois dans les cibles (0 = M1), d'après « AAAA-MM ». */
+/**
+ * Numéro du mois dans le pilote (1 = M1), compté depuis son début et non d'après
+ * les cibles : un pilote prolongé (réglage `pilote_periode`) dure plus longtemps qu'elles.
+ */
+export function numeroMois(pilote: { debut: string }, debut: string): number {
+  const mois = (d: string) => Number(d.slice(0, 4)) * 12 + Number(d.slice(5, 7));
+  return mois(debut) - mois(pilote.debut) + 1;
+}
+
+/** Rang du mois dans les cibles (0 = M1), d'après « AAAA-MM » ; -1 pour un mois sans cible. */
 export function rangMois(cibles: Cibles | null, debut: string): number {
   return cibles ? cibles.mois.findIndex((m) => m.slice(0, 7) === debut.slice(0, 7)) : -1;
 }
@@ -266,6 +275,8 @@ export function cibleDe(cibles: Cibles | null, cle: CleIndicateur, i: number, re
 
 /** Libellé de la cible tel que dans le livrable (« mesure », « référence »…). */
 export function libelleCible(cibles: Cibles | null, cle: CleIndicateur, i: number, reference: number | null): string {
+  // Pilote prolongé au-delà des cibles : elles restent à fixer par l'équipe.
+  if (cibles && i < 0) return 'à fixer';
   const c = cibleDe(cibles, cle, i, reference);
   const def = INDICATEURS.find((x) => x.cle === cle)!;
   if (c != null) return cle === 'incidents_1000' ? `≤ ${def.format(c)}` : def.format(c);
@@ -337,7 +348,7 @@ export function detail(v: ValeursKpi, cle: CleIndicateur): string {
 }
 
 // -----------------------------------------------------------------------------
-// Critères de réussite au 31 décembre (livrable §1.3)
+// Critères de réussite à la fin du pilote (livrable §1.3)
 // -----------------------------------------------------------------------------
 
 export interface Critere {
@@ -345,6 +356,11 @@ export interface Critere {
   enonce: string;
   etat: string;
   chip: string;
+}
+
+/** Jour où les critères sont jugés : la fin du pilote, telle que réglée en base. */
+export function finPilote(t: Pick<TableauIndicateurs, 'pilote'>): string {
+  return dateFr(t.pilote.fin, { day: 'numeric', month: 'long', year: 'numeric' });
 }
 
 /** Dernier mois mesuré (en cours, ou à défaut le dernier clos). */
@@ -371,7 +387,7 @@ export function criteres(t: TableauIndicateurs): Critere[] {
   return [
     {
       code: 'C1',
-      enonce: `Au moins ${c1 != null ? nombre(c1) : '—'} abonnés actifs au 31 décembre`,
+      enonce: `Au moins ${c1 != null ? nombre(c1) : '—'} abonnés actifs au ${finPilote(t)}`,
       etat: actifs == null ? 'Pas encore mesuré' : `${nombre(actifs)} aujourd’hui`,
       chip: actifs != null && c1 != null && actifs >= c1 ? 'chip-ok' : 'chip-neutre',
     },

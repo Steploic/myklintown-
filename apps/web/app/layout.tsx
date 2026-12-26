@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from 'next';
 import { Barlow } from 'next/font/google';
 import './globals.css';
 import { BarreNavigation } from '@/components/ui/barre-navigation';
+import { LANCEMENT } from '@/lib/lancement';
 import { urlSite } from '@/lib/site';
 
 const barlow = Barlow({
@@ -17,7 +18,7 @@ export const metadata: Metadata = {
     template: '%s · MyKlinTown',
   },
   description:
-    "La plateforme qui réunit précollecteurs de déchets et abonnés : demandes de devis, tournées, factures, relances et preuves de passage. Lancement officiel en décembre 2026.",
+    `La plateforme qui réunit précollecteurs de déchets et abonnés : demandes de devis, tournées, factures, relances et preuves de passage. Lancement officiel ${LANCEMENT}.`,
   metadataBase: new URL(urlSite()),
   openGraph: {
     title: 'MyKlinTown',

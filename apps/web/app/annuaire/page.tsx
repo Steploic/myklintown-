@@ -6,6 +6,7 @@ import { SiteHeader } from '@/components/site-header';
 import { SiteFooter } from '@/components/site-footer';
 import { CarteVitrine } from '@/components/annuaire/carte-vitrine';
 import { rows } from '@/lib/server';
+import { LANCEMENT } from '@/lib/lancement';
 
 export const metadata = { title: 'Trouver un précollecteur' };
 
@@ -95,7 +96,7 @@ export default async function AnnuairePage({ searchParams }: { searchParams: Pro
             <div className="card-soft space-y-2 p-6 text-center">
               <p className="font-semibold text-brand-ink">Aucun précollecteur vérifié pour « {quartier} » pour l’instant.</p>
               <p className="mx-auto max-w-md text-body-sm text-muted-foreground">
-                Le lancement officiel a lieu en décembre 2026. Inscrivez-vous dès maintenant : vous serez mis en relation
+                Le lancement officiel a lieu {LANCEMENT}. Inscrivez-vous dès maintenant : vous serez mis en relation
                 avec un précollecteur vérifié de votre quartier.
               </p>
             </div>

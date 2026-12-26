@@ -215,6 +215,24 @@ export async function interrupteurPaiementEnLigne(ouvert: boolean): Promise<bool
   return (data ?? []).length > 0;
 }
 
+/**
+ * Dernier jour du pilote (réglage `pilote_periode`). La migration 20261013000011
+ * le pose au 31/12/2026 ; la production l'a prolongé au 31/03/2027. Base de TEST
+ * seulement. Rend l'ancien dernier jour, à remettre après l'essai ; `null` si la
+ * base n'a pas ce réglage.
+ */
+export async function finDuPilote(fin: string): Promise<string | null> {
+  if (BASE !== 'test' || !ENV_TESTS.SUPABASE_SECRET_KEY) return null;
+  const parametres = () => serviceBaseDeTest().from('parametres_plateforme');
+  const lu = await parametres().select('valeur').eq('cle', 'pilote_periode').maybeSingle();
+  if (lu.error) throw new Error(`Période du pilote : ${lu.error.message}`);
+  const avant = lu.data?.valeur as { debut: string; fin: string } | undefined;
+  if (!avant) return null;
+  const { error } = await parametres().update({ valeur: { ...avant, fin } }).eq('cle', 'pilote_periode');
+  if (error) throw new Error(`Période du pilote : ${error.message}`);
+  return avant.fin;
+}
+
 /** La base cloisonne-t-elle la Mairie par commune (migration 20261019000016) ? */
 export async function avecCommunesMairie(sb: SupabaseClient): Promise<boolean> {
   return !(await sb.from('mairie_communes').select('commune_id').limit(1)).error;

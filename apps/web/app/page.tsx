@@ -19,6 +19,7 @@ import {
 import { SiteHeader } from '@/components/site-header';
 import { SiteFooter } from '@/components/site-footer';
 import { PixelDots } from '@/components/ui/blocks';
+import { LANCEMENT } from '@/lib/lancement';
 
 // Page publique entièrement statique. La grille tarifaire commune n'y figure
 // plus : chaque abonné obtient un devis de son précollecteur (corrections de
@@ -60,7 +61,7 @@ export default function HomePage() {
           <div className="container relative grid gap-12 py-16 md:py-24 lg:grid-cols-[1.1fr_0.9fr] lg:items-center">
             <div>
               <p className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/5 px-3 py-1 text-small font-semibold text-brand-leaf">
-                <span className="h-1.5 w-1.5 rounded-full bg-brand-leaf" /> Lancement officiel · décembre 2026
+                <span className="h-1.5 w-1.5 rounded-full bg-brand-leaf" /> Lancement officiel · {LANCEMENT}
               </p>
               <h1 className="mt-5 text-[2.35rem] font-bold leading-[1.08] tracking-tight text-white md:text-[3.4rem]">
                 La collecte des déchets,{' '}
@@ -213,7 +214,7 @@ export default function HomePage() {
             <article className="relative overflow-hidden rounded-2xl bg-brand-gradient-ink p-8 text-white">
               <PixelDots className="absolute right-6 top-6 h-12 w-12 opacity-80" />
               <span className="grid h-12 w-12 place-content-center rounded-xl bg-white/10 text-brand-leaf"><CalendarCheck size={24} /></span>
-              <h2 className="mt-5 text-[1.6rem] font-bold text-white">Lancement officiel en décembre 2026.</h2>
+              <h2 className="mt-5 text-[1.6rem] font-bold text-white">Lancement officiel {LANCEMENT}.</h2>
               <p className="mt-4 text-body-sm text-white/80">
                 Inscrivez-vous dès maintenant, gratuitement et sans engagement. Les précollecteurs dont le dossier est
                 vérifié seront les premiers visibles par les abonnés de leur quartier ; les abonnés inscrits seront les
