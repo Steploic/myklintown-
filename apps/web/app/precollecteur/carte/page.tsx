@@ -7,7 +7,7 @@ import { CartePoints, type PointCarte, type Ton } from '@/components/map/carte-p
 import { ZoneEditor, type ZoneEdit, type ZoneVoisine } from '@/components/mairie/zone-editor';
 import { requireEntreprise } from '@/lib/precollecteur/context';
 import { rows, rpc, toutesLesLignes, type Supa } from '@/lib/server';
-import { fcfa, heureFr, statutAbonnement, telLisible } from '@/lib/format';
+import { fcfa, heureFr, statutFiche, telLisible } from '@/lib/format';
 import { libelleTarif } from '@/lib/devis';
 import { RafraichissementAuto } from '@/components/ui/rafraichissement-auto';
 import type { ClientStatut, GeoPolygon, Zone } from '@/lib/types';
@@ -89,7 +89,7 @@ async function VueClients({ supabase, entrepriseId }: { supabase: Supa; entrepri
   const points: PointCarte[] = clients
     .filter((c) => c.lat != null && c.lng != null)
     .map((c) => {
-      const s = statutAbonnement(c.statut_abonnement);
+      const s = statutFiche(c);
       return {
         id: c.id,
         lat: c.lat!,

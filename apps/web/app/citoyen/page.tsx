@@ -29,7 +29,7 @@ import { getMonAbonnement } from '@/lib/client/context';
 import { getCurrentProfile } from '@/lib/get-profile';
 import { rows } from '@/lib/server';
 import type { Collecte } from '@/lib/types';
-import { ajouterJours, dateFr, fcfa, isoJour, statutAbonnement, telInternational, telLisible } from '@/lib/format';
+import { ajouterJours, dateFr, fcfa, isoJour, statutFiche, telInternational, telLisible } from '@/lib/format';
 import { LANCEMENT } from '@/lib/lancement';
 
 export const metadata = { title: 'Mon abonnement' };
@@ -176,7 +176,7 @@ export default async function CitoyenAccueil({
   const aConfirmer = collectes.filter((c) => c.statut === 'realisee' && !c.confirmation_client).slice(0, 3);
   const faits = collectes.filter((c) => c.statut === 'realisee').length;
 
-  const s = statutAbonnement(client.statut_abonnement);
+  const s = statutFiche(client);
   const h = HERO[s.terrain];
   const Icone = h.icone;
   const tel = telInternational(entreprise?.telephone);

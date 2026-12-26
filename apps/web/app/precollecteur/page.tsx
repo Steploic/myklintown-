@@ -118,7 +118,8 @@ export default async function PrecollecteurDashboard({
   const actifs = clients.filter((c) => c.statut === 'actif');
   const aJour = actifs.filter((c) => c.statut_abonnement === 'a_jour').length;
   const echeance = actifs.filter((c) => c.statut_abonnement === 'echeance_proche').length;
-  const aFacturer = actifs.filter((c) => ['sans_facture', 'grace', 'expire'].includes(c.statut_abonnement)).length;
+  // Une facture déjà émise attend un règlement : ce n'est plus « à refacturer ».
+  const aFacturer = actifs.filter((c) => Number(c.nb_impayees) === 0 && ['sans_facture', 'grace', 'expire'].includes(c.statut_abonnement)).length;
   const impayes = clients.filter((c) => Number(c.nb_impayees) > 0);
   const montantImpaye = impayes.reduce((s, c) => s + Number(c.montant_impaye || 0), 0);
   const demandes = clients.filter((c) => c.statut === 'demande').length;

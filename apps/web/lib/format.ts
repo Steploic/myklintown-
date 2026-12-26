@@ -146,6 +146,23 @@ export function statutAbonnement(s: string | null | undefined) {
   return STATUT_ABONNEMENT[(s as StatutAbonnement) ?? 'sans_facture'] ?? STATUT_ABONNEMENT.sans_facture;
 }
 
+/**
+ * Libellé d'une fiche. La base dit « sans_facture » tant que rien n'a été PAYÉ :
+ * soit rien n'est facturé (« À facturer »), soit la première facture attend son
+ * règlement (« Facture à régler »). La couleur et la consigne au portail ne
+ * changent pas. Des espèces remises à l'équipe et pas encore validées
+ * (`montant_a_valider`) prouvent aussi qu'une facture est émise.
+ */
+export function statutFiche(c: {
+  statut_abonnement: string | null | undefined;
+  montant_impaye?: number | null;
+  montant_a_valider?: number | null;
+}) {
+  const s = statutAbonnement(c.statut_abonnement);
+  const facturee = Number(c.montant_impaye ?? 0) + Number(c.montant_a_valider ?? 0) > 0;
+  return s === STATUT_ABONNEMENT.sans_facture && facturee ? { ...s, label: 'Facture à régler' } : s;
+}
+
 /** Fiches qui attendent leur prochaine facture (échéance proche, grâce, expirée, jamais facturée). */
 export const STATUTS_A_FACTURER: readonly string[] = ['echeance_proche', 'grace', 'expire', 'sans_facture'];
 

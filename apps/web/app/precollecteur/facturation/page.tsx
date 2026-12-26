@@ -319,8 +319,11 @@ export default async function FacturationPage({
                   <div>
                     <Link href={`/precollecteur/clients/${c.id}`} className="font-semibold text-brand-ink hover:text-brand-green">{c.nom}</Link>
                     <p className="text-small text-muted-foreground">
-                      {c.couverture_fin ? `Couvert jusqu’au ${dateFr(c.couverture_fin)}` : 'Jamais facturé'}
-                      {Number(c.nb_impayees) > 0 && ' · facture déjà émise'}
+                      {c.couverture_fin
+                        ? `Couvert jusqu’au ${dateFr(c.couverture_fin)}${Number(c.nb_impayees) > 0 ? ' · facture déjà émise' : ''}`
+                        : Number(c.nb_impayees) > 0
+                          ? 'Première facture à régler'
+                          : 'Jamais facturé'}
                     </p>
                   </div>
                   {c.couverture_fin && (

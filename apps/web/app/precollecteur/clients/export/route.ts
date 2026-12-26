@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getSupabase, origineDemande, toutesLesLignes } from '@/lib/server';
-import { jourDouala, statutAbonnement } from '@/lib/format';
+import { jourDouala, statutFiche } from '@/lib/format';
 import type { ClientStatut } from '@/lib/types';
 import { documentCsv } from '@/lib/csv';
 
@@ -22,7 +22,7 @@ export async function GET() {
   const entetes = ['Code', 'Nom', 'Téléphone', 'Quartier', 'Adresse', 'Zone', 'Tarif (FCFA)', 'Période facturée (mois)', 'Passages / semaine', 'Statut', 'Abonnement', 'Couvert jusqu’au', 'Reste dû (FCFA)'];
   const csv = documentCsv(
     entetes,
-    clients.map((c) => [c.code, c.nom, c.telephone, c.quartier, c.adresse, c.zone_nom, c.plan_prix, c.plan_duree_mois, c.passages_semaine, c.statut, statutAbonnement(c.statut_abonnement).label, c.couverture_fin, c.montant_impaye]),
+    clients.map((c) => [c.code, c.nom, c.telephone, c.quartier, c.adresse, c.zone_nom, c.plan_prix, c.plan_duree_mois, c.passages_semaine, c.statut, statutFiche(c).label, c.couverture_fin, c.montant_impaye]),
   );
   return new NextResponse(csv, {
     headers: {

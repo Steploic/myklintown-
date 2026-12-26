@@ -5,7 +5,7 @@ import type { Semaine } from '@/lib/semaine';
 const COLONNES = 'id, nom, code, quartier, adresse, statut_abonnement, lat, lng, montant_impaye, telephone';
 // Migration 20261019000013 : consigne de terrain et ce qu'il faut pour son motif.
 // Et la fréquence convenue (migration 20261110000018), pour le compte de la semaine.
-const COLONNES_0013 = `${COLONNES}, consigne_terrain, couverture_fin, fin_grace, plus_ancienne_echeance, passages_semaine`;
+const COLONNES_0013 = `${COLONNES}, consigne_terrain, couverture_fin, fin_grace, plus_ancienne_echeance, montant_a_valider, passages_semaine`;
 
 /**
  * Fiches des ménages d'une tournée (précollecteur et employé), avec la consigne
