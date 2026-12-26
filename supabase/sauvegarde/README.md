@@ -92,6 +92,9 @@ PostgreSQL.PostgreSQL.17`), la clé privée, et ce dépôt.
    bash supabase/sauvegarde/restaurer.sh myklintown-….tar.gz.age cle-sauvegarde-myklintown.txt
    ```
 
+   `psql: command not found` ? L'ajouter d'abord au chemin :
+   `export PATH="$PATH:/c/Program Files/PostgreSQL/17/bin"`.
+
    Le script pose les droits, rejoue les migrations de l'archive, recharge les données
    et les fichiers, puis compare chaque table, chaque droit et chaque fichier à la
    sauvegarde. Il doit finir par `OK`. Coupure de réseau ? Relancer la même commande.
