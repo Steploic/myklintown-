@@ -72,6 +72,7 @@ export function motifTerrain(c: {
   fin_grace?: string | null;
   plus_ancienne_echeance?: string | null;
   montant_impaye?: number | null;
+  montant_a_valider?: number | null;
 }): string | null {
   const jour = (d: string | null | undefined) => dateFr(d, { day: 'numeric', month: 'long' });
   switch (c.statut_abonnement) {
@@ -92,6 +93,8 @@ export function motifTerrain(c: {
     case 'echeance_proche':
       return c.couverture_fin ? `Abonnement payé jusqu’au ${jour(c.couverture_fin)}` : null;
     case 'sans_facture':
+      if (Number(c.montant_impaye) > 0) return `Première facture à régler : ${fcfa(Number(c.montant_impaye))}`;
+      if (Number(c.montant_a_valider) > 0) return 'Espèces remises, en attente de validation par le gérant';
       return 'Aucune facture payée : à facturer';
     default:
       return null;

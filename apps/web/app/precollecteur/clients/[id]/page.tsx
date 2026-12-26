@@ -31,7 +31,7 @@ import { libelleFrequence, libelleTarif } from '@/lib/devis';
 import { passagesFaitsSemaine } from '@/lib/clients-tournee';
 import { compteSemaine, passagesFaitsDansLaSemaine, semaineEnCours } from '@/lib/semaine';
 import type { ClientStatut, Collecte, Facture, Incident, Paiement, Zone } from '@/lib/types';
-import { CATEGORIES_INCIDENT, dateFr, dateHeureFr, fcfa, isoJour, joursEntre, messageEcheance, messageRelance, METHODES_PAIEMENT, niveauRelance, STATUT_COLLECTE, STATUT_INCIDENT, statutAbonnement, telInternational, telLisible } from '@/lib/format';
+import { CATEGORIES_INCIDENT, dateFr, dateHeureFr, fcfa, isoJour, joursEntre, messageEcheance, messageRelance, METHODES_PAIEMENT, niveauRelance, STATUT_COLLECTE, STATUT_INCIDENT, statutFiche, telInternational, telLisible } from '@/lib/format';
 
 export const metadata = { title: 'Fiche client' };
 
@@ -120,7 +120,7 @@ export default async function FicheClientPage({
     }
   }
 
-  const s = statutAbonnement(client.statut_abonnement);
+  const s = statutFiche(client);
   const auj = isoJour();
   // Seuls les paiements VALIDÉS règlent une facture (les espèces d'un employé attendent le gérant).
   const payeParFacture = (fid: string) =>

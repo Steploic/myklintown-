@@ -127,6 +127,11 @@ describe('motif affiché à l’agent', () => {
   it('expiré : fin de la période payée', () => {
     expect(motifTerrain({ statut_abonnement: 'expire', couverture_fin: '2026-10-31' })).toContain('31 octobre');
   });
+  it('jamais payé : à facturer, facture à régler, ou espèces à valider', () => {
+    expect(motifTerrain({ statut_abonnement: 'sans_facture' })).toBe('Aucune facture payée : à facturer');
+    expect(motifTerrain({ statut_abonnement: 'sans_facture', montant_impaye: 3500 })).toMatch(/^Première facture à régler : 3\s500/);
+    expect(motifTerrain({ statut_abonnement: 'sans_facture', montant_impaye: 0, montant_a_valider: 3500 })).toContain('validation');
+  });
   it('à jour : rien à dire', () => {
     expect(motifTerrain({ statut_abonnement: 'a_jour' })).toBeNull();
   });

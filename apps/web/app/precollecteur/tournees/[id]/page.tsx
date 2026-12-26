@@ -15,7 +15,7 @@ import { blocageAuPassage, clientsDeTournee, passagesFaitsSemaine } from '@/lib/
 import { semaineDuJour } from '@/lib/semaine';
 import { BoutonStatutTournee } from '@/components/precollecteur/bouton-statut-tournee';
 import { row, rows, toutesLesLignes } from '@/lib/server';
-import { dateFr, dateHeureFr, heureFr, STATUT_TOURNEE, statutAbonnement } from '@/lib/format';
+import { dateFr, dateHeureFr, heureFr, STATUT_TOURNEE, statutFiche } from '@/lib/format';
 import { libellePerimetre } from '@/lib/tournees-carte';
 import type { Tournee } from '@/lib/types';
 
@@ -174,7 +174,7 @@ export default async function TourneePage({ params }: { params: Promise<{ id: st
               ...passages
               .filter((p) => p.client.lat != null && p.client.lng != null)
               .map((p): PointCarte => {
-                const s = statutAbonnement(p.client.statut_abonnement);
+                const s = statutFiche(p.client);
                 return {
                   id: p.id,
                   lat: p.client.lat!,

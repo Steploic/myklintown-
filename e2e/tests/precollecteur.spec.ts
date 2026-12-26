@@ -124,6 +124,9 @@ test.describe('précollecteur : exploitation', () => {
     await expect(page.locator('section', { hasText: 'QR code de l’abonné' }).locator('svg path').first()).toBeAttached();
     await expect(page.getByText(/9\s500\sFCFA/).first()).toBeVisible();
     await expect(page.getByText(/À régler avant le/)).toBeVisible();
+    // La première facture est émise : la fiche attend un règlement, elle n'est plus « à facturer ».
+    await expect(page.getByText('Facture à régler', { exact: true }).first()).toBeVisible();
+    await expect(page.getByText('À facturer', { exact: true })).toHaveCount(0);
   });
 
   test('encaisser la facture → payée, client à jour', async ({ page }) => {

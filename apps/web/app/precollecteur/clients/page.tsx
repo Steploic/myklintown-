@@ -5,7 +5,7 @@ import { PrecoShell } from '@/components/precollecteur/shell';
 import { EmptyState, PageHeader } from '@/components/ui/blocks';
 import { requireEntreprise } from '@/lib/precollecteur/context';
 import { rows, toutesLesLignes } from '@/lib/server';
-import { dateFr, fcfa, statutAbonnement, STATUTS_A_FACTURER, telLisible } from '@/lib/format';
+import { dateFr, fcfa, statutFiche, STATUTS_A_FACTURER, telLisible } from '@/lib/format';
 import { libelleTarif } from '@/lib/devis';
 import { passagesFaitsSemaine } from '@/lib/clients-tournee';
 import { compteSemaine, semaineEnCours, type CompteSemaine } from '@/lib/semaine';
@@ -141,7 +141,7 @@ export default async function ClientsPage({
           {/* Téléphone : cartes */}
           <ul className="space-y-2 md:hidden">
             {liste.map((c) => {
-              const s = statutAbonnement(c.statut_abonnement);
+              const s = statutFiche(c);
               const sem = semaineDe(c);
               return (
                 <li key={c.id}>
@@ -193,7 +193,7 @@ export default async function ClientsPage({
               </thead>
               <tbody>
                 {liste.map((c) => {
-                  const s = statutAbonnement(c.statut_abonnement);
+                  const s = statutFiche(c);
                   const sem = semaineDe(c);
                   return (
                     <tr key={c.id}>

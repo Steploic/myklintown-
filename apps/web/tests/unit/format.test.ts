@@ -15,6 +15,7 @@ import {
   pct,
   STATUT_ABONNEMENT,
   statutAbonnement,
+  statutFiche,
   telInternational,
   telLisible,
 } from '@/lib/format';
@@ -106,6 +107,18 @@ describe('statuts d’abonnement', () => {
     expect(statutAbonnement('grace').terrain).toBe('relance');
     expect(statutAbonnement('impaye').terrain).toBe('stop');
     expect(statutAbonnement('expire').terrain).toBe('stop');
+  });
+  it('jamais payé : « À facturer », puis « Facture à régler » dès que la première facture est émise', () => {
+    const jamais = { statut_abonnement: 'sans_facture' };
+    expect(statutFiche({ ...jamais, montant_impaye: 0, montant_a_valider: 0 }).label).toBe('À facturer');
+    expect(statutFiche(jamais).label).toBe('À facturer');
+    expect(statutFiche({ ...jamais, montant_impaye: 3500 }).label).toBe('Facture à régler');
+    // Espèces remises à l'équipe, pas encore validées : la page de la tournée ne compte plus rien à réclamer.
+    expect(statutFiche({ ...jamais, montant_impaye: 0, montant_a_valider: 3500 }).label).toBe('Facture à régler');
+    // La consigne au portail ne change pas, et les autres statuts gardent leur libellé.
+    expect(statutFiche({ ...jamais, montant_impaye: 3500 }).terrain).toBe('relance');
+    expect(statutFiche({ statut_abonnement: 'a_jour', montant_impaye: 3500 }).label).toBe('À jour');
+    expect(statutFiche({ statut_abonnement: 'impaye', montant_impaye: 3500 }).label).toBe('Impayé');
   });
   it('un statut inconnu ne fait pas planter l’affichage', () => {
     expect(statutAbonnement('nimporte_quoi').label).toBeTruthy();

@@ -7,7 +7,7 @@ import { AlertCircle, Banknote, CalendarCheck, Check, CloudOff, CloudUpload, Loa
 import { cn } from '@myklintown/ui';
 import { QrScanner } from '@/components/qr-scanner';
 import { encaisserEspecesAction, marquerCollecteAction, scannerClientAction, type ResultatScan } from '@/lib/terrain-actions';
-import { estPanneReseau, fcfa, MOTIFS_NON_REALISEE, statutAbonnement } from '@/lib/format';
+import { estPanneReseau, fcfa, MOTIFS_NON_REALISEE, statutAbonnement, statutFiche } from '@/lib/format';
 import { consigneTerrain, extraireCodeClient, motifTerrain } from '@/lib/metier';
 import { compteSemaine, rangDansLaTournee, type CompteSemaine } from '@/lib/semaine';
 import type { ConsigneTerrain } from '@/lib/types';
@@ -38,6 +38,8 @@ export interface Passage {
     couverture_fin?: string | null;
     fin_grace?: string | null;
     plus_ancienne_echeance?: string | null;
+    /** Espèces remises à l'équipe, pas encore validées par le gérant. */
+    montant_a_valider?: number | null;
     /** Passages convenus par semaine (devis, fiche). */
     passages_semaine?: number | null;
   };
@@ -376,7 +378,7 @@ export function TourneeRunner({
       <ul className="space-y-2">
         {ordonnes.map((p) => {
           const e = vue(p.id);
-          const s = statutAbonnement(p.client.statut_abonnement);
+          const s = statutFiche(p.client);
           const consigne = consigneDe(p.client);
           const bande = { ok: 'bg-terrain-ok', relance: 'bg-terrain-relance', stop: 'bg-terrain-stop', neutre: 'bg-border' }[TERRAIN_DE[consigne]];
           const bloque = blocage && consigne === 'ne_pas_servir';
