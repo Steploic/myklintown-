@@ -1,0 +1,30 @@
+# PROVISOIRE : mise au point de l'essai de sauvegarde. Retiré avant la PR.
+name: Brouillon sauvegarde
+on:
+  push:
+    branches: [feature/sauvegarde-testee]
+permissions:
+  contents: read
+concurrency:
+  group: brouillon-sauvegarde
+  cancel-in-progress: true
+jobs:
+  essai:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: supabase/setup-cli@v3
+        with:
+          version: 2.119.0
+      - name: Base de test locale
+        run: |
+          sudo sysctl -w net.ipv4.ip_local_reserved_ports=54320-54329
+          supabase start -x studio,postgres-meta,imgproxy,edge-runtime,logflare,vector
+      - name: Essai
+        env:
+          ESSAI_TABLES_MINIMUM: 5
+        run: |
+          sudo apt-get install -y -q age > /dev/null
+          psql --version; node --version; age --version
+          bash supabase/sauvegarde/essai.sh
