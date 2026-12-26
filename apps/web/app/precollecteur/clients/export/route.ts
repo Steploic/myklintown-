@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { getSupabase, toutesLesLignes } from '@/lib/server';
+import { getSupabase, origineDemande, toutesLesLignes } from '@/lib/server';
 import { jourDouala, statutAbonnement } from '@/lib/format';
 import type { ClientStatut } from '@/lib/types';
 import { documentCsv } from '@/lib/csv';
@@ -10,7 +10,7 @@ export async function GET() {
   const {
     data: { user },
   } = await supabase.auth.getUser();
-  if (!user) return NextResponse.redirect(new URL('/login', process.env.NEXT_PUBLIC_SITE_URL ?? 'http://localhost:3000'));
+  if (!user) return NextResponse.redirect(new URL('/login', await origineDemande()));
 
   // La RLS limite d'elle-même la lecture aux clients de l'entreprise du compte.
   // Tous les clients, au-delà des 1 000 que l'API renvoie en une fois.

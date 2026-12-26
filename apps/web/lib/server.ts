@@ -3,6 +3,7 @@ import { redirect } from 'next/navigation';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { createServerSupabase } from '@myklintown/db/server';
 import { estErreurReseau } from './format';
+import { urlSite } from './site';
 
 /**
  * Client Supabase lié à la session de la requête en cours.
@@ -105,7 +106,7 @@ export function rpc(supabase: Supa, fn: string, args: Record<string, unknown> = 
 export async function origineDemande(): Promise<string> {
   const h = await headers();
   const host = h.get('x-forwarded-host') ?? h.get('host');
-  if (!host) return process.env.NEXT_PUBLIC_SITE_URL ?? 'http://localhost:3000';
+  if (!host) return urlSite();
   const proto =
     h.get('x-forwarded-proto') ??
     (host.startsWith('localhost') || host.startsWith('127.0.0.1') ? 'http' : 'https');
