@@ -19,7 +19,7 @@ export PGCLIENTENCODING=UTF8
 ICI="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ARCHIVE="${1:?Usage : restaurer.sh <archive.tar.gz.age> <clé-privée>}"
 CLE="${2:?Usage : restaurer.sh <archive.tar.gz.age> <clé-privée>}"
-erreur() { echo "::error::$1"; exit 1; }
+erreur() { echo "${GITHUB_ACTIONS:+::error::}$1"; exit 1; }
 for v in DB_URL SUPABASE_URL SUPABASE_SECRET_KEY; do [ -n "${!v:-}" ] || erreur "Réglage manquant : $v"; done
 # « tr » : psql termine ses lignes par CR LF sous Windows.
 sql() { psql "$DB_URL" -X -q -v ON_ERROR_STOP=1 -At "$@" | tr -d '\r'; }

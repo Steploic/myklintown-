@@ -25,7 +25,7 @@ refuse() {
   local quoi="$1" attendu="$2"
   shift 2
   if "$@" > "$essai/refus.txt" 2>&1; then erreur "Accepté à tort : $quoi"; fi
-  grep -q "$attendu" "$essai/refus.txt" || { sed 's/::error:://' "$essai/refus.txt"; erreur "Refusé, mais pas pour la bonne raison : $quoi"; }
+  grep -q "$attendu" "$essai/refus.txt" || { sed 's/::error:://g' "$essai/refus.txt"; erreur "Refusé, mais pas pour la bonne raison : $quoi"; }
   echo "ok   refusé : $quoi"
 }
 

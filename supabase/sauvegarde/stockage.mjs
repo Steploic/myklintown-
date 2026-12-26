@@ -24,6 +24,7 @@ if (!url || !cle || !['copier', 'restaurer'].includes(mode) || args.length !== (
 }
 
 const INDEX = 'INDEX.json';
+const ALERTE = process.env.GITHUB_ACTIONS ? '::error::' : '';
 const entetes = { apikey: cle, authorization: `Bearer ${cle}` };
 const empreinte = (b) => createHash('sha256').update(b).digest('hex');
 const adresse = (f) => `${url}/storage/v1/object/${encodeURIComponent(f.seau)}/${f.chemin.split('/').map(encodeURIComponent).join('/')}`;
@@ -74,7 +75,7 @@ async function copier(liste, dossier) {
       await writeFile(join(dossier, f.fichier), contenu, { mode: 0o600 });
     } catch (e) {
       f.manque = e.message;
-      console.log(`::error::Fichier ${i + 1} (seau ${f.seau}) illisible : ${e.message}`);
+      console.log(`${ALERTE}Fichier ${i + 1} (seau ${f.seau}) illisible : ${e.message}`);
     }
   });
   await writeFile(join(dossier, INDEX), JSON.stringify(fichiers, null, 1), { mode: 0o600 });
@@ -104,6 +105,6 @@ try {
   await (mode === 'copier' ? copier(...args) : restaurer(...args));
 } catch (e) {
   // Pas de process.exit() : sous Windows, Node plante s'il coupe une connexion.
-  console.error(`::error::${e.message}`);
+  console.error(`${ALERTE}${e.message}`);
   process.exitCode = 1;
 }
