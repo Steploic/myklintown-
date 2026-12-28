@@ -24,7 +24,7 @@ export default async function ZonesPage() {
   // Une zone d'une autre commune reste affichée (chevauchements), en lecture seule.
   // La zone tracée par un précollecteur (migration 20261126000027) n'est modifiable que par lui et l'administrateur.
   const modifiable = (z: Zone & { entreprise_id?: string | null }) =>
-    acces.estAdmin || (!z.entreprise_id && (!acces.cloisonne || (z.commune_id != null && miennes.has(z.commune_id))));
+    acces.estAdmin || acces.observateur || (!z.entreprise_id && (!acces.cloisonne || (z.commune_id != null && miennes.has(z.commune_id))));
   const toutes = rows<Zone & { entreprise_id?: string | null }>(zo.data);
   const zones: ZoneEdit[] = toutes.filter(modifiable).map((z) => ({
     id: z.id,
@@ -38,15 +38,15 @@ export default async function ZonesPage() {
   const voisines: ZoneVoisine[] = toutes
     .filter((z) => !modifiable(z))
     .map((z) => ({ id: z.id, nom: z.nom, contour: z.contour, commune: z.commune_id ? (nomCommune.get(z.commune_id) ?? null) : null }));
-  const territoire = acces.estAdmin || !acces.cloisonne ? null : nomsCommunes(acces.communes);
+  const territoire = acces.estAdmin || acces.observateur || !acces.cloisonne ? null : nomsCommunes(acces.communes);
 
   return (
     <PortalShell portalKey="mairie" currentPath="/dashboard/zones">
       <PageHeader
         titre="Zones de collecte"
-        sousTitre={`Découpez ${territoire ? `le territoire de ${territoire}` : 'le territoire'}, affectez un ou plusieurs précollecteurs par zone, évitez les chevauchements.`}
+        sousTitre={acces.observateur ? 'Les zones et les précollecteurs qui les servent.' : `Découpez ${territoire ? `le territoire de ${territoire}` : 'le territoire'}, affectez un ou plusieurs précollecteurs par zone, évitez les chevauchements.`}
       />
-      <ZoneEditor zones={zones} voisines={voisines} entreprises={rows<{ id: string; nom: string }>(en.data)} communes={acces.communes} />
+      <ZoneEditor zones={zones} voisines={voisines} entreprises={rows<{ id: string; nom: string }>(en.data)} communes={acces.communes} lecture={acces.observateur} />
     </PortalShell>
   );
 }

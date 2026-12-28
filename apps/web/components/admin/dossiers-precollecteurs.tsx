@@ -45,10 +45,13 @@ export function DossiersPrecollecteurs({
   dossiers,
   urls,
   identites = [],
+  lecture = false,
 }: {
   dossiers: DossierEntreprise[];
   urls: Map<string, string>;
   identites?: PieceIdentiteAdmin[];
+  /** Observateur : ni décision, ni pièces d'identité. */
+  lecture?: boolean;
 }) {
   const cniDe = (entreprise: string) => identites.filter((p) => p.entreprise_id === entreprise);
   const tries = [...dossiers].sort(
@@ -90,30 +93,36 @@ export function DossiersPrecollecteurs({
                       <Lien chemin={c.autorisation_path} urls={urls} />
                     </Ligne>
                   ))}
-                  <Ligne titre="CNI du responsable">
-                    <FacesCni pieces={cniDe(d.id).filter((p) => p.employe_id === null)} />
-                  </Ligne>
+                  {!lecture && (
+                    <Ligne titre="CNI du responsable">
+                      <FacesCni pieces={cniDe(d.id).filter((p) => p.employe_id === null)} />
+                    </Ligne>
+                  )}
                 </dl>
                 <CniEmployes pieces={cniDe(d.id)} />
               </div>
               <div className="space-y-3">
                 <CarteVitrine nom={d.nom} devise={d.devise} logoPath={d.logo_path} />
-                <ActionForm action={statuerDossierAction}>
-                  <input type="hidden" name="entreprise_id" value={d.id} />
-                  <input type="hidden" name="decision" value="valide" />
-                  <SubmitButton className="w-full" pendingLabel="Validation…">
-                    <Check size={16} /> Valider le dossier
-                  </SubmitButton>
-                </ActionForm>
-                <ActionForm action={statuerDossierAction} className="space-y-2">
-                  <input type="hidden" name="entreprise_id" value={d.id} />
-                  <input type="hidden" name="decision" value="refuse" />
-                  <label htmlFor={`motif-${d.id}`} className="field-label">Motif du refus</label>
-                  <input id={`motif-${d.id}`} name="motif" required maxLength={500} className="field" placeholder="ex. Autorisation de Yaoundé III illisible" />
-                  <SubmitButton variant="danger" className="w-full" pendingLabel="Refus…">
-                    <X size={16} /> Refuser
-                  </SubmitButton>
-                </ActionForm>
+                {!lecture && (
+                  <ActionForm action={statuerDossierAction}>
+                    <input type="hidden" name="entreprise_id" value={d.id} />
+                    <input type="hidden" name="decision" value="valide" />
+                    <SubmitButton className="w-full" pendingLabel="Validation…">
+                      <Check size={16} /> Valider le dossier
+                    </SubmitButton>
+                  </ActionForm>
+                )}
+                {!lecture && (
+                  <ActionForm action={statuerDossierAction} className="space-y-2">
+                    <input type="hidden" name="entreprise_id" value={d.id} />
+                    <input type="hidden" name="decision" value="refuse" />
+                    <label htmlFor={`motif-${d.id}`} className="field-label">Motif du refus</label>
+                    <input id={`motif-${d.id}`} name="motif" required maxLength={500} className="field" placeholder="ex. Autorisation de Yaoundé III illisible" />
+                    <SubmitButton variant="danger" className="w-full" pendingLabel="Refus…">
+                      <X size={16} /> Refuser
+                    </SubmitButton>
+                  </ActionForm>
+                )}
               </div>
             </div>
           </article>

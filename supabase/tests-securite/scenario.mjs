@@ -2774,61 +2774,6 @@ const avec0014 = (db) => valeur(db, `select to_regclass('public.documents_legaux
 // -----------------------------------------------------------------------------
 export const PARCOURS = [
   {
-    titre: 'Observateur : voit les agrégats, ne lit aucune fiche et ne modifie rien',
-    async jouer(db, s) {
-      const id = await creerCompte(db, 'observateur@test.cm');
-      const chiffres = (tx) => tx.query(`select (select count(*)::int from public.supervision_zones()) as zones,
-        (select count(*)::int from public.supervision_precollecteurs()) as precos,
-        (select coalesce(sum(prevues), 0)::int from public.supervision_activite(12)) as passages,
-        (select coalesce(sum(nombre), 0)::int from public.supervision_demandes()) as demandes`).then((r) => r.rows[0]);
-
-      // Compte ordinaire : rien. Et il ne se promeut pas lui-même.
-      const avant = await comme(db, id, chiffres);
-      if (Object.values(avant).some((x) => x !== 0)) throw new Error(`compte ordinaire : ${JSON.stringify(avant)}`);
-      await accepte(db, id, `update public.profiles set role = 'observateur' where id = $1`, [id]);
-      if ((await valeur(db, `select role::text from public.profiles where id = $1`, [id])) !== 'citoyen') throw new Error('auto-promotion acceptée');
-
-      await promouvoir(db, 'observateur@test.cm', 'observateur');
-      const vu = await comme(db, id, chiffres);
-      const equipe = await comme(db, s.admin, chiffres);
-      if (JSON.stringify(vu) !== JSON.stringify(equipe) || !vu.zones || !vu.precos) throw new Error(`vu ${JSON.stringify(vu)}, équipe ${JSON.stringify(equipe)}`);
-      if (!(await comme(db, id, (tx) => valeur(tx, `select public.indicateurs_pilote('pilote')`)))) throw new Error('indicateurs refusés');
-      if (!(await comme(db, id, (tx) => valeur(tx, `select public.indicateurs_pilote('YDE3')`)))) throw new Error('indicateurs d’une commune refusés');
-      if (await comme(db, id, (tx) => valeur(tx, `select count(*)::int from public.supervision_precollecteurs() where telephone is not null`))) throw new Error('téléphones visibles');
-
-      // Aucune ligne nominative.
-      for (const t of ['clients', 'factures', 'paiements_clients', 'collectes', 'incidents_precollecte', 'employes', 'entreprises',
-        'entreprise_membres', 'tournees_precollecte', 'demandes_abonnement', 'versements_part', 'codes_agrement', 'menages', 'paiements']) {
-        const n = await comme(db, id, (tx) => valeur(tx, `select count(*)::int from public.${t}`)).catch(() => 0);
-        if (n) throw new Error(`lit ${n} ligne(s) de ${t}`);
-      }
-      if ((await comme(db, id, (tx) => valeur(tx, `select count(*)::int from public.profiles where id <> $1`, [id])))) throw new Error('lit d’autres profils');
-
-      // Aucune écriture : on compte les lignes réellement touchées.
-      const ecrit = (sql) => comme(db, id, async (tx) => (await tx.query(sql)).affectedRows ?? 0).catch(() => 0);
-      for (const sql of [
-        `update public.parametres_plateforme set description = description`,
-        `update public.zones set nom = nom`,
-        `delete from public.zone_affectations`,
-        `update public.entreprises set statut = statut`,
-        `update public.incidents_precollecte set statut = statut`,
-        `update public.kpi_releves set mode = mode`,
-        `update public.profiles set nom_complet = nom_complet where id <> '${id}'`,
-        `update public.secteurs set nom = nom`,
-        `insert into public.zones (nom, contour) select nom || ' bis', contour from public.zones limit 1`,
-      ]) {
-        // La requête est bonne : jouée par la base elle-même (puis annulée), elle touche des lignes.
-        let temoin = 0;
-        await db.transaction(async (tx) => { temoin = (await tx.query(sql)).affectedRows; await tx.rollback(); });
-        if (!temoin && !sql.includes('kpi_releves') && !sql.includes('secteurs')) throw new Error(`témoin sans effet : ${sql}`);
-        const n = await ecrit(sql);
-        if (n) throw new Error(`écriture acceptée (${n}) : ${sql}`);
-      }
-      if (await accepte(db, id, `select public.statuer_dossier($1, 'valide', null)`, [s.entA])) throw new Error('dossier validé par un observateur');
-      if (await accepte(db, id, `select public.emettre_lot_etiquettes(1, null)`)) throw new Error('étiquettes émises par un observateur');
-    },
-  },
-  {
     titre: 'Le gérant encaisse un paiement : la facture passe « payée », le client « à jour »',
     async jouer(db, s) {
       const c = await comme(db, s.gerantA, async (tx) => {
@@ -5099,6 +5044,92 @@ export const PARCOURS = [
       } finally {
         await db.exec(`drop schema cron cascade`);
       }
+    },
+  },
+  {
+    titre: 'Observateur : lit l’administration, ni les abonnés ni les CNI, et ne modifie rien',
+    async jouer(db, s) {
+      // Un parcours précédent a rejoué 0016, qui remet les anciennes fonctions de supervision : 0041 puis 0042, contrôle « OK » compris.
+      for (const numero of ['20261228000041', '20261228000042', '20261228000042']) {
+        const r = await db.exec(migration(numero));
+        const ko = r.at(-1).rows.filter((x) => x.resultat !== 'OK' && numero.endsWith('42')); // le contrôle de 0041 décrit l'état d'avant 0042
+        if (ko.length) throw new Error(`${numero} : ${JSON.stringify(ko)}`);
+      }
+      const id = await creerCompte(db, 'observateur@test.cm');
+      const chiffres = (tx) => tx.query(`select (select count(*)::int from public.supervision_zones()) as zones,
+        (select count(*)::int from public.supervision_precollecteurs()) as precos,
+        (select coalesce(sum(prevues), 0)::int from public.supervision_activite(12)) as passages,
+        (select coalesce(sum(nombre), 0)::int from public.supervision_demandes()) as demandes`).then((r) => r.rows[0]);
+
+      // Compte ordinaire : rien. Et il ne se promeut pas lui-même.
+      const avant = await comme(db, id, chiffres);
+      if (Object.values(avant).some((x) => x !== 0)) throw new Error(`compte ordinaire : ${JSON.stringify(avant)}`);
+      await accepte(db, id, `update public.profiles set role = 'observateur' where id = $1`, [id]);
+      if ((await valeur(db, `select role::text from public.profiles where id = $1`, [id])) !== 'citoyen') throw new Error('auto-promotion acceptée');
+
+      await promouvoir(db, 'observateur@test.cm', 'observateur');
+      const vu = await comme(db, id, chiffres);
+      const equipe = await comme(db, s.admin, chiffres);
+      if (JSON.stringify(vu) !== JSON.stringify(equipe) || !vu.zones || !vu.precos) throw new Error(`vu ${JSON.stringify(vu)}, équipe ${JSON.stringify(equipe)}`);
+      if (!(await comme(db, id, (tx) => valeur(tx, `select public.indicateurs_pilote('pilote')`)))) throw new Error('indicateurs refusés');
+      if (!(await comme(db, id, (tx) => valeur(tx, `select public.indicateurs_pilote('YDE3')`)))) throw new Error('indicateurs d’une commune refusés');
+      // Il lit les tables des pages de l'équipe exactement comme l'administrateur.
+      const remplies = ['entreprises', 'entreprise_communes', 'incidents_precollecte', 'etiquettes_lots', 'etiquettes', 'versements_part'];
+      const compter = (t) => (tx) => valeur(tx, `select count(*)::int from ${t}`);
+      for (const t of ['entreprises', 'entreprise_communes', 'incidents_precollecte', 'accompagnements', 'etiquettes_lots', 'etiquettes',
+        'etiquettes_lots_etat', 'comptes_reversement', 'virements', 'paiements_en_ligne', 'versements_part', 'moyens_myklintown',
+        'parts_myklintown()', 'soldes_reversement()']) {
+        const [lui, admin] = [await comme(db, id, compter(`public.${t}`)), await comme(db, s.admin, compter(`public.${t}`))];
+        if (!admin && remplies.includes(t)) throw new Error(`${t} est vide : la comparaison ne prouve rien`);
+        if (lui !== admin) throw new Error(`${t} : ${lui} ligne(s) au lieu de ${admin}`);
+      }
+      // Fichiers : preuve d'incident et permis, oui ; photo de passage et CNI, non.
+      await db.transaction(async (tx) => {
+        await tx.query(`update public.incidents_precollecte set media_path = 'obs/incident.jpg' where id = $1`, [s.incidentA]);
+        await tx.query(`insert into storage.objects (bucket_id, name) values ('preuves', 'obs/incident.jpg'), ('preuves', 'obs/passage.jpg'),
+          ('dossiers', 'obs/autre.pdf'), ('identites', 'obs/cni.jpg')`);
+        await tx.exec(`set local role authenticated; select set_config('request.jwt.claims', '{"sub":"${id}","role":"authenticated"}', true);`);
+        const vus = (await tx.query(`select name from storage.objects where name like 'obs/%'`)).rows.map((r) => r.name);
+        await tx.rollback();
+        if (vus.join() !== 'obs/incident.jpg') throw new Error(`fichiers vus : ${vus.join()}`);
+      });
+
+      // Aucune ligne nominative.
+      for (const t of ['clients', 'clients_notes', 'factures', 'paiements_clients', 'collectes', 'employes', 'pieces_identite', 'positions_tournee',
+        'entreprise_membres', 'tournees_precollecte', 'demandes_abonnement', 'demandes_devis', 'demandes_acces', 'codes_agrement', 'menages', 'paiements']) {
+        const n = await comme(db, id, (tx) => valeur(tx, `select count(*)::int from public.${t}`)).catch(() => 0);
+        if (n) throw new Error(`lit ${n} ligne(s) de ${t}`);
+      }
+      if ((await comme(db, id, (tx) => valeur(tx, `select count(*)::int from public.profiles where id <> $1`, [id])))) throw new Error('lit d’autres profils');
+
+      // Aucune écriture : on compte les lignes réellement touchées.
+      const ecrit = (sql) => comme(db, id, async (tx) => (await tx.query(sql)).affectedRows ?? 0).catch(() => 0);
+      for (const sql of [
+        `update public.parametres_plateforme set description = description`,
+        `update public.zones set nom = nom`,
+        `delete from public.zone_affectations`,
+        `update public.entreprises set statut = statut`,
+        `update public.incidents_precollecte set statut = statut`,
+        `update public.kpi_releves set mode = mode`,
+        `insert into public.entreprise_communes (entreprise_id, commune_id) select e.id, k.id from public.entreprises e, public.communes k on conflict do nothing`,
+        `update public.etiquettes_lots set libelle = libelle`,
+        `update public.etiquettes set code = code`,
+        `update public.profiles set nom_complet = nom_complet where id <> '${id}'`,
+        `update public.secteurs set nom = nom`,
+        `insert into public.zones (nom, contour) select nom || ' bis', contour from public.zones limit 1`,
+      ]) {
+        // La requête est bonne : jouée par la base elle-même (puis annulée), elle touche des lignes.
+        let temoin = 0;
+        await db.transaction(async (tx) => { temoin = (await tx.query(sql)).affectedRows; await tx.rollback(); });
+        if (!temoin && !sql.includes('kpi_releves') && !sql.includes('secteurs')) throw new Error(`témoin sans effet : ${sql}`);
+        const n = await ecrit(sql);
+        if (n) throw new Error(`écriture acceptée (${n}) : ${sql}`);
+      }
+      if (await accepte(db, id, `select public.statuer_dossier($1, 'valide', null)`, [s.entA])) throw new Error('dossier validé par un observateur');
+      if (await accepte(db, id, `select public.confier_lot_etiquettes($1, $2)`, [s.lotA, s.entB])) throw new Error('lot confié par un observateur');
+      if (await accepte(db, id, `select public.noter_versement_part($1, 'especes', null, 1)`, [s.entA])) throw new Error('versement noté par un observateur');
+      if (await accepte(db, id, `select public.definir_moyen_myklintown('mtn', 'numero', '650000000', 'X')`)) throw new Error('numéro de MyKlinTown changé par un observateur');
+      if (await accepte(db, id, `select public.emettre_lot_etiquettes(1, null)`)) throw new Error('étiquettes émises par un observateur');
     },
   },
 ];

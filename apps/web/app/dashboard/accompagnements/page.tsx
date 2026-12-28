@@ -6,6 +6,7 @@ import { ActionForm, SubmitButton } from '@/components/ui/action-form';
 import { suivreAccompagnementAction } from '@/lib/admin/accompagnement-actions';
 import { estOuverte, STATUT_POUR_EQUIPE, titreEtape, type Accompagnement, type StatutAccompagnement } from '@/lib/accompagnement';
 import { getCurrentProfile } from '@/lib/get-profile';
+import { consulteAdministration } from '@/lib/roles';
 import { getSupabase, rows } from '@/lib/server';
 import { dateFr, telInternational, telLisible } from '@/lib/format';
 
@@ -25,7 +26,8 @@ const STATUTS = Object.entries(STATUT_POUR_EQUIPE) as [StatutAccompagnement, str
  */
 export default async function AccompagnementsPage() {
   const profil = await getCurrentProfile();
-  if (profil?.role !== 'admin') redirect('/dashboard');
+  if (!consulteAdministration(profil?.role)) redirect('/dashboard');
+  const lecture = profil?.role === 'observateur'; // consultation seule : aucune action
   const supabase = await getSupabase();
   const { data } = await supabase
     .from('accompagnements')
@@ -58,7 +60,7 @@ export default async function AccompagnementsPage() {
         ) : (
           <ul className="space-y-3" data-testid="accompagnements-a-suivre">
             {aSuivre.map((d) => (
-              <CarteDemande key={d.id} d={d} etape={etape(d)} />
+              <CarteDemande key={d.id} d={d} etape={etape(d)} lecture={lecture} />
             ))}
           </ul>
         )}
@@ -84,7 +86,7 @@ export default async function AccompagnementsPage() {
   );
 }
 
-function CarteDemande({ d, etape }: { d: Demande; etape: string }) {
+function CarteDemande({ d, etape, lecture }: { d: Demande; etape: string; lecture: boolean }) {
   const tel = d.entreprises?.telephone ?? null;
   const international = telInternational(tel);
   const texte = `Bonjour, ici l’équipe MyKlinTown. Vous avez demandé à être accompagné pour : ${etape}. Quand pouvons-nous en parler ?`;
@@ -110,22 +112,29 @@ function CarteDemande({ d, etape }: { d: Demande; etape: string }) {
         </div>
       </div>
       {d.message && <p className="rounded-md bg-muted/60 px-3 py-2 text-body-sm">« {d.message} »</p>}
-      <ActionForm action={suivreAccompagnementAction} className="grid gap-2 sm:grid-cols-[12rem_1fr_auto] sm:items-end">
-        <input type="hidden" name="id" value={d.id} />
-        <div>
-          <label className="field-label" htmlFor={`statut-${d.id}`}>Où en est-on ?</label>
-          <select id={`statut-${d.id}`} name="statut" defaultValue={d.statut} className="field">
-            {STATUTS.map(([valeur, label]) => (
-              <option key={valeur} value={valeur}>{label}</option>
-            ))}
-          </select>
-        </div>
-        <div>
-          <label className="field-label" htmlFor={`message-${d.id}`}>Message au précollecteur (il le lit dans son dossier)</label>
-          <textarea id={`message-${d.id}`} name="message" defaultValue={d.message_equipe ?? ''} maxLength={1000} rows={1} className="field" />
-        </div>
-        <SubmitButton pendingLabel="…">Enregistrer</SubmitButton>
-      </ActionForm>
+      {lecture && (
+        <p className="text-body-sm text-muted-foreground">
+          {STATUT_POUR_EQUIPE[d.statut]}{d.message_equipe && <> · réponse de l’équipe : « {d.message_equipe} »</>}
+        </p>
+      )}
+      {!lecture && (
+        <ActionForm action={suivreAccompagnementAction} className="grid gap-2 sm:grid-cols-[12rem_1fr_auto] sm:items-end">
+          <input type="hidden" name="id" value={d.id} />
+          <div>
+            <label className="field-label" htmlFor={`statut-${d.id}`}>Où en est-on ?</label>
+            <select id={`statut-${d.id}`} name="statut" defaultValue={d.statut} className="field">
+              {STATUTS.map(([valeur, label]) => (
+                <option key={valeur} value={valeur}>{label}</option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="field-label" htmlFor={`message-${d.id}`}>Message au précollecteur (il le lit dans son dossier)</label>
+            <textarea id={`message-${d.id}`} name="message" defaultValue={d.message_equipe ?? ''} maxLength={1000} rows={1} className="field" />
+          </div>
+          <SubmitButton pendingLabel="…">Enregistrer</SubmitButton>
+        </ActionForm>
+      )}
     </li>
   );
 }

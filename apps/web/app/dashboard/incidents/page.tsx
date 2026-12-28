@@ -4,6 +4,7 @@ import { EmptyState, PageHeader } from '@/components/ui/blocks';
 import { ActionForm, SubmitButton } from '@/components/ui/action-form';
 import { Preuve } from '@/components/ui/preuve';
 import { statutIncidentMairieAction } from '@/lib/mairie/actions';
+import { getCurrentProfile } from '@/lib/get-profile';
 import { getSupabase, rows } from '@/lib/server';
 import { urlsPreuves } from '@/lib/preuves';
 import { CATEGORIES_INCIDENT, dateHeureFr, STATUT_INCIDENT } from '@/lib/format';
@@ -13,6 +14,7 @@ export const metadata = { title: 'Incidents' };
 
 export default async function IncidentsMairiePage() {
   const supabase = await getSupabase();
+  const lecture = (await getCurrentProfile())?.role === 'observateur'; // consultation seule : aucune action
   const { data } = await supabase
     .from('incidents_precollecte')
     .select('*, entreprises(nom)')
@@ -53,7 +55,7 @@ export default async function IncidentsMairiePage() {
                     )}
                   </p>
                 </div>
-                {i.statut !== 'resolu' && (
+                {!lecture && i.statut !== 'resolu' && (
                   <ActionForm action={statutIncidentMairieAction} className="shrink-0">
                     <input type="hidden" name="incident_id" value={i.id} />
                     <input type="hidden" name="statut" value="resolu" />
