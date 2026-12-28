@@ -66,6 +66,7 @@ export default async function globalSetup() {
   await compte('employe', 'citoyen');
   const ADM = await compte('admin', 'citoyen');
   const adminPromu = ADM.role === 'admin';
+  const observateurPromu = (await compte('observateur', 'citoyen')).role === 'observateur';
   const M = await mairie();
 
   // Migration 20261004000006 (liste d'attente, accès Mairie) jouée ? Sinon
@@ -97,7 +98,7 @@ export default async function globalSetup() {
   genererVideoQr(CODE_SCAN, path.resolve(__dirname, '..', '.media', 'qr.y4m'));
   fs.writeFileSync(
     FICHIER_ETAT,
-    JSON.stringify({ precoA: A.entrepriseId, precoB: B.entrepriseId, clientScan: scan.id, clientLien: lien.id, mairiePromue: M.promue, mairieEmail: M.email, migration0006, migration0007, migration0008, migration0011, migration0012, migration0016, migration0018, migration0019, adminPromu, adminEmail: ADM.email }, null, 2),
+    JSON.stringify({ precoA: A.entrepriseId, precoB: B.entrepriseId, clientScan: scan.id, clientLien: lien.id, mairiePromue: M.promue, mairieEmail: M.email, migration0006, migration0007, migration0008, migration0011, migration0012, migration0016, migration0018, migration0019, adminPromu, observateurPromu, adminEmail: ADM.email }, null, 2),
   );
   if (!migration0006) {
     console.warn('\n⚠️  Tests « liste d’attente » et « accès Mairie » ignorés : exécuter supabase/migrations/20261004000006_retours_tests_equipe.sql\n');

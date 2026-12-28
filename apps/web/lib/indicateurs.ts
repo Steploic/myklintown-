@@ -35,12 +35,13 @@ export const estCodeCommune = (p: string) => /^[A-Z0-9]{2,12}$/.test(p);
  */
 export function perimetresDisponibles(acces: {
   estAdmin: boolean;
+  observateur?: boolean;
   cloisonne: boolean;
   communes: { code: string; nom: string }[];
 }): OptionPerimetre[] {
   if (!acces.cloisonne) return PERIMETRES;
   const communes = acces.communes.filter((c) => estCodeCommune(c.code)).map((c) => ({ cle: c.code, label: c.nom }));
-  return acces.estAdmin ? [...PERIMETRES, ...communes] : communes;
+  return acces.estAdmin || acces.observateur ? [...PERIMETRES, ...communes] : communes;
 }
 
 /** Le périmètre demandé s'il est permis, sinon le premier permis (le pilote par défaut). */

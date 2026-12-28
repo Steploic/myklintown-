@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { DASHBOARD_NAV, libelleEspace, navPourRole } from '@/lib/portal-config';
 import { canAccessPath, homeForRole, isProtectedPath, isSelfServiceRole, ROLE_HOME, ROLES_RETIRES } from '@/lib/roles';
 
 describe('rôles auto-attribuables à l’inscription', () => {
@@ -46,6 +47,23 @@ describe('rôles des portails retirés (collecteur, enterprise)', () => {
   it('l’administrateur n’a plus d’accès vers ces anciens portails', () => {
     expect(canAccessPath('admin', '/collecteur')).toBe(false);
     expect(canAccessPath('admin', '/enterprise')).toBe(false);
+  });
+});
+
+describe('observateur : consulter l’activité, rien de plus', () => {
+  it('ne se demande pas à l’inscription', () => expect(isSelfServiceRole('observateur')).toBe(false));
+  it.each(['/dashboard', '/dashboard/export', '/dashboard/indicateurs', '/dashboard/indicateurs/export', '/settings'])(
+    'ouvre %s',
+    (p) => expect(canAccessPath('observateur', p)).toBe(true),
+  );
+  it.each([
+    '/dashboard/zones', '/dashboard/precollecteurs', '/dashboard/paiements', '/dashboard/parts', '/dashboard/accompagnements',
+    '/dashboard/etiquettes', '/dashboard/incidents', '/dashboard/acces', '/dashboard/documents', '/dashboard/page-future',
+    '/precollecteur', '/citoyen', '/employe',
+  ])('n’ouvre pas %s', (p) => expect(canAccessPath('observateur', p)).toBe(false));
+  it('son menu ne montre que ses deux pages', () => {
+    expect(navPourRole(DASHBOARD_NAV, 'observateur').map((i) => i.href)).toEqual(['/dashboard', '/dashboard/indicateurs']);
+    expect(libelleEspace('mairie', 'observateur')).toBe('Consultation');
   });
 });
 

@@ -3,7 +3,7 @@
  * Partagé entre le middleware (protection des routes) et les Server Actions auth.
  * Doit rester aligné sur l'enum `user_role` de la base (migration init).
  */
-export type UserRole = 'citoyen' | 'precollecteur' | 'employe' | 'collecteur' | 'mairie' | 'enterprise' | 'admin';
+export type UserRole = 'citoyen' | 'precollecteur' | 'employe' | 'collecteur' | 'mairie' | 'enterprise' | 'admin' | 'observateur';
 
 /**
  * Rôles des anciens portails de démonstration (Collecteur, Partenaire B2B),
@@ -24,6 +24,7 @@ export const ROLE_HOME: Record<UserRole, string> = {
   mairie: '/dashboard',
   enterprise: '/settings',
   admin: '/dashboard',
+  observateur: '/dashboard',
 };
 
 /**
@@ -87,11 +88,26 @@ export const ROLE_ALLOWED_PREFIXES: Record<UserRole, readonly string[]> = {
   mairie: ['/dashboard', '/settings'],
   enterprise: ['/settings'],
   admin: ['/citoyen', '/precollecteur', '/dashboard', '/settings'],
+  // Ses pages d'agrégats sont listées une à une : voir OBSERVATEUR_PAGES.
+  observateur: ['/settings'],
 };
+
+/**
+ * Observateur (migration 20261228000041) : consulter l'activité, rien de plus.
+ * Chemins EXACTS, pas des préfixes : une nouvelle page de l'administration ne
+ * lui est jamais ouverte par défaut.
+ */
+export const OBSERVATEUR_PAGES: readonly string[] = [
+  '/dashboard',
+  '/dashboard/export',
+  '/dashboard/indicateurs',
+  '/dashboard/indicateurs/export',
+];
 
 /** Ce rôle a-t-il le droit d'ouvrir ce chemin ? Refuse par défaut. */
 export function canAccessPath(role: string | null | undefined, pathname: string): boolean {
   if (!role || !(role in ROLE_ALLOWED_PREFIXES)) return false;
+  if (role === 'observateur' && OBSERVATEUR_PAGES.includes(pathname)) return true;
   return ROLE_ALLOWED_PREFIXES[role as UserRole].some(
     (p) => pathname === p || pathname.startsWith(p + '/'),
   );

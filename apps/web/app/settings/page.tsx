@@ -19,6 +19,7 @@ const PORTAIL: Record<string, PortalKey> = {
   employe: 'employe',
   mairie: 'mairie',
   admin: 'mairie',
+  observateur: 'mairie',
 };
 
 /** Paramètres du compte connecté : profil, entreprise (précollecteur), mot de passe. */
