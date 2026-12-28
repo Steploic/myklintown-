@@ -66,6 +66,16 @@ describe('Invariants (valables pour toute future migration)', () => {
     assert.deepEqual(r.map((x) => x.proname), []);
   });
 
+  test('toute fonction géographique cherche aussi dans « extensions » (déplacement de PostGIS)', async () => {
+    const r = await lignes(`
+      select p.oid::regprocedure::text as f from pg_proc p
+       where p.pronamespace = 'public'::regnamespace
+         and not exists (select 1 from pg_depend d where d.objid = p.oid and d.classid = 'pg_proc'::regclass and d.deptype = 'e')
+         and p.prosrc ~* '\\mst_[a-z]+\\s*\\(|\\mgeography\\M|\\mgeometry\\M'
+         and coalesce(array_to_string(p.proconfig, ';'), '') !~ 'search_path=[^;]*extensions'`);
+    assert.deepEqual(r.map((l) => l.f), []);
+  });
+
   test('fonctions SECURITY DEFINER ouvertes aux visiteurs : uniquement la liste autorisée', async () => {
     // annuaire_precollecteurs (20261109000017) : nom, logo et devise des dossiers validés, rien d'autre.
     // mairies_actives (20261126000027) : un booléen, l'interrupteur des accès Mairie (page d'inscription).

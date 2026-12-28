@@ -97,7 +97,29 @@ export async function creerBase({ jusqua, exclure, migrationsEnPlus = [], journa
     }
     if (apresChaque) await apresChaque(m.nom, db);
   }
+  if (process.env.POSTGIS_DEPLACE === '1') await deplacerPostgis(db);
   return db;
+}
+
+/**
+ * Le déplacement de PostGIS vers `extensions`, comme le fait le support
+ * Supabase (public → extensions, sans supprimer de colonne). La connexion
+ * cherche ensuite dans `public, extensions`, comme sur Supabase.
+ */
+export async function deplacerPostgis(db) {
+  const version = await valeur(db, `select extversion from pg_extension where extname = 'postgis'`);
+  // Étape de passage : « 3.3.7next » en production, « ANY » dans PGlite.
+  const etape = await valeur(db, `select target from pg_extension_update_paths('postgis') where source = $1 and target in ($1 || 'next', 'ANY') and path is not null order by target desc limit 1`, [version]);
+  await db.exec(`
+    begin;
+    update pg_extension set extrelocatable = true where extname = 'postgis';
+    alter extension postgis set schema extensions;
+    alter extension postgis update to "${etape}";
+    alter extension postgis update;
+    update pg_extension set extrelocatable = false where extname = 'postgis';
+    commit;
+    set search_path = public, extensions;
+  `);
 }
 
 // -----------------------------------------------------------------------------
