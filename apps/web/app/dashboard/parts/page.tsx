@@ -12,6 +12,7 @@ import {
 import { etatPart, METHODES_VERSEMENT, soldePart, STATUTS_VERSEMENT, type SoldePart, type StatutVersement } from '@/lib/paiement/part';
 import { numeroLisible, OPERATEURS, TYPES_MOYEN, type MoyenEncaissement, type Operateur, type TypeMoyen } from '@/lib/paiement/direct';
 import { getCurrentProfile } from '@/lib/get-profile';
+import { consulteAdministration } from '@/lib/roles';
 import { getSupabase, rows, rpc } from '@/lib/server';
 import { dateFr, dateHeureFr, fcfa } from '@/lib/format';
 
@@ -38,7 +39,8 @@ interface Versement {
  */
 export default async function PartsPage() {
   const profil = await getCurrentProfile();
-  if (profil?.role !== 'admin') redirect('/dashboard');
+  if (!consulteAdministration(profil?.role)) redirect('/dashboard');
+  const lecture = profil?.role === 'observateur'; // consultation seule : aucune action
   const supabase = await getSupabase();
   const [so, ve, mo] = await Promise.all([
     rpc(supabase, 'parts_myklintown'),
@@ -95,7 +97,7 @@ export default async function PartsPage() {
                         <span className="num font-semibold text-brand-ink">{v.reference ?? '—'}</span>
                       </span>
                     </span>
-                    <span className="flex flex-wrap items-start gap-2">
+                    {!lecture && <span className="flex flex-wrap items-start gap-2">
                       <ActionForm action={traiterVersementAction}>
                         <input type="hidden" name="versement_id" value={v.id} />
                         <input type="hidden" name="decision" value="confirmer" />
@@ -110,7 +112,7 @@ export default async function PartsPage() {
                           <SubmitButton variant="outline" pendingLabel="…">Rejeter</SubmitButton>
                         </ActionForm>
                       </details>
-                    </span>
+                    </span>}
                   </li>
                 ))}
               </ul>
@@ -159,41 +161,43 @@ export default async function PartsPage() {
           </Section>
 
           <div className="grid gap-5 lg:grid-cols-2">
-            <Section titre="Noter un versement reçu" sousTitre="Espèces au bureau, virement, ou Mobile Money reçu sans déclaration : confirmé tout de suite.">
-              {aNoter.length === 0 ? (
-                <p className="text-body-sm text-muted-foreground">Aucun précollecteur n’a de part restant à verser.</p>
-              ) : (
-                <ActionForm action={noterVersementAction} className="space-y-3" resetOnSuccess>
-                  <div>
-                    <label className="field-label" htmlFor="part-entreprise">Précollecteur</label>
-                    <select id="part-entreprise" name="entreprise_id" className="field" required>
-                      {aNoter.map((x) => (
-                        <option key={x.entreprise_id} value={x.entreprise_id}>{x.nom} · reste {fcfa(x.reste_fcfa - x.en_attente_fcfa)}</option>
-                      ))}
-                    </select>
-                  </div>
-                  <div className="grid grid-cols-2 gap-3">
+            {!lecture && (
+              <Section titre="Noter un versement reçu" sousTitre="Espèces au bureau, virement, ou Mobile Money reçu sans déclaration : confirmé tout de suite.">
+                {aNoter.length === 0 ? (
+                  <p className="text-body-sm text-muted-foreground">Aucun précollecteur n’a de part restant à verser.</p>
+                ) : (
+                  <ActionForm action={noterVersementAction} className="space-y-3" resetOnSuccess>
                     <div>
-                      <label className="field-label" htmlFor="part-methode">Moyen</label>
-                      <select id="part-methode" name="methode" className="field" required>
-                        {Object.entries(METHODES_VERSEMENT).map(([cle, label]) => (
-                          <option key={cle} value={cle}>{label}</option>
+                      <label className="field-label" htmlFor="part-entreprise">Précollecteur</label>
+                      <select id="part-entreprise" name="entreprise_id" className="field" required>
+                        {aNoter.map((x) => (
+                          <option key={x.entreprise_id} value={x.entreprise_id}>{x.nom} · reste {fcfa(x.reste_fcfa - x.en_attente_fcfa)}</option>
                         ))}
                       </select>
                     </div>
-                    <div>
-                      <label className="field-label" htmlFor="part-montant">Montant (FCFA)</label>
-                      <input id="part-montant" name="montant" type="number" inputMode="numeric" min={1} required className="field" />
+                    <div className="grid grid-cols-2 gap-3">
+                      <div>
+                        <label className="field-label" htmlFor="part-methode">Moyen</label>
+                        <select id="part-methode" name="methode" className="field" required>
+                          {Object.entries(METHODES_VERSEMENT).map(([cle, label]) => (
+                            <option key={cle} value={cle}>{label}</option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="field-label" htmlFor="part-montant">Montant (FCFA)</label>
+                        <input id="part-montant" name="montant" type="number" inputMode="numeric" min={1} required className="field" />
+                      </div>
                     </div>
-                  </div>
-                  <div>
-                    <label className="field-label" htmlFor="part-reference">Identifiant ou n° de reçu</label>
-                    <input id="part-reference" name="reference" maxLength={60} className="field" placeholder="Obligatoire pour MTN et Orange" />
-                  </div>
-                  <SubmitButton pendingLabel="Enregistrement…"><Save size={16} /> Noter le versement</SubmitButton>
-                </ActionForm>
-              )}
-            </Section>
+                    <div>
+                      <label className="field-label" htmlFor="part-reference">Identifiant ou n° de reçu</label>
+                      <input id="part-reference" name="reference" maxLength={60} className="field" placeholder="Obligatoire pour MTN et Orange" />
+                    </div>
+                    <SubmitButton pendingLabel="Enregistrement…"><Save size={16} /> Noter le versement</SubmitButton>
+                  </ActionForm>
+                )}
+              </Section>
+            )}
 
             <Section titre="Numéros de MyKlinTown" sousTitre="Où les précollecteurs versent les parts. Ils les voient sur leur page « Part MyKlinTown ».">
               <div className="space-y-5">
@@ -205,22 +209,24 @@ export default async function PartsPage() {
                       <p className="text-small text-muted-foreground">
                         {m ? `${TYPES_MOYEN[m.type]} ${m.type === 'numero' ? numeroLisible(m.valeur) : m.valeur} · ${m.titulaire} · ${dateHeureFr(m.maj_at)}` : 'Pas encore indiqué.'}
                       </p>
-                      <ActionForm action={definirMoyenMyklintownAction} className="mt-2 space-y-2">
-                        <input type="hidden" name="operateur" value={o} />
-                        <div className="flex flex-wrap gap-3 text-body-sm">
-                          {(Object.keys(TYPES_MOYEN) as TypeMoyen[]).map((t) => (
-                            <label key={t} className="flex items-center gap-1.5">
-                              <input type="radio" name="type" value={t} defaultChecked={(m?.type ?? 'numero') === t} required /> {TYPES_MOYEN[t]}
-                            </label>
-                          ))}
-                        </div>
-                        <input name="valeur" inputMode="numeric" required className="field" aria-label={`Code marchand ou numéro ${OPERATEURS[o].court}`}
-                          defaultValue={m ? (m.type === 'numero' ? numeroLisible(m.valeur) : m.valeur) : ''} placeholder="Code marchand ou numéro" />
-                        <input name="titulaire" required maxLength={80} className="field" aria-label={`Nom affiché au payeur ${OPERATEURS[o].court}`}
-                          defaultValue={m?.titulaire ?? 'MyKlinTown SARL'} />
-                        <SubmitButton pendingLabel="…"><Save size={16} /> Enregistrer</SubmitButton>
-                      </ActionForm>
-                      {m && (
+                      {!lecture && (
+                        <ActionForm action={definirMoyenMyklintownAction} className="mt-2 space-y-2">
+                          <input type="hidden" name="operateur" value={o} />
+                          <div className="flex flex-wrap gap-3 text-body-sm">
+                            {(Object.keys(TYPES_MOYEN) as TypeMoyen[]).map((t) => (
+                              <label key={t} className="flex items-center gap-1.5">
+                                <input type="radio" name="type" value={t} defaultChecked={(m?.type ?? 'numero') === t} required /> {TYPES_MOYEN[t]}
+                              </label>
+                            ))}
+                          </div>
+                          <input name="valeur" inputMode="numeric" required className="field" aria-label={`Code marchand ou numéro ${OPERATEURS[o].court}`}
+                            defaultValue={m ? (m.type === 'numero' ? numeroLisible(m.valeur) : m.valeur) : ''} placeholder="Code marchand ou numéro" />
+                          <input name="titulaire" required maxLength={80} className="field" aria-label={`Nom affiché au payeur ${OPERATEURS[o].court}`}
+                            defaultValue={m?.titulaire ?? 'MyKlinTown SARL'} />
+                          <SubmitButton pendingLabel="…"><Save size={16} /> Enregistrer</SubmitButton>
+                        </ActionForm>
+                      )}
+                      {!lecture && m && (
                         <ActionForm action={retirerMoyenMyklintownAction} className="mt-2">
                           <input type="hidden" name="operateur" value={o} />
                           <SubmitButton variant="outline" pendingLabel="…"><Trash2 size={16} /> Retirer</SubmitButton>

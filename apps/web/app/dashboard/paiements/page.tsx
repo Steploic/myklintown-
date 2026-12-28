@@ -16,6 +16,7 @@ import { virementsDisponibles } from '@/lib/paiement/fournisseur';
 import { CANAUX, STATUTS_VIREMENT, type Canal, type StatutVirement } from '@/lib/paiement/regles';
 import { etatCompteNotchPay, type EtatCompteNotchPay } from '@/lib/paiement/virements';
 import { getCurrentProfile } from '@/lib/get-profile';
+import { consulteAdministration } from '@/lib/roles';
 import { getSupabase, parametre, rows, rpc } from '@/lib/server';
 import { dateFr, dateHeureFr, fcfa, heureFr, telInternational, telLisible } from '@/lib/format';
 
@@ -90,7 +91,8 @@ const CHIP_COMPTE: Record<string, { label: string; chip: string }> = {
  */
 export default async function PaiementsPage() {
   const profil = await getCurrentProfile();
-  if (profil?.role !== 'admin') redirect('/dashboard');
+  if (!consulteAdministration(profil?.role)) redirect('/dashboard');
+  const lecture = profil?.role === 'observateur'; // consultation seule : aucune action
   const supabase = await getSupabase();
   const [s, c, v, t, delai, minimum, compteNotchPay] = await Promise.all([
     rpc(supabase, 'soldes_reversement'),
@@ -139,7 +141,7 @@ export default async function PaiementsPage() {
           Une partie des données n’a pas pu être lue (migration 20261129000030 jouée ?). Rechargez la page.
         </p>
       )}
-      {!ouverts && (
+      {!lecture && !ouverts && (
         <p className="mb-4 rounded-md border border-terrain-relance/30 bg-terrain-relance/5 px-3 py-2 text-body-sm text-brand-ink">
           Les virements Notch Pay ne sont pas ouverts sur ce déploiement (clé privée absente ou incompatible). Faites les
           virements depuis le tableau de bord Notch Pay, puis notez-les ici avec leur référence.
@@ -179,27 +181,29 @@ export default async function PaiementsPage() {
             {aVerifier.map((x) => (
               <li key={x.id} className="rounded-xl border border-terrain-stop/25 p-4">
                 <LigneVirement v={x} />
-                <div className="mt-3 grid gap-3 lg:grid-cols-3">
-                  {x.fournisseur_reference && (
-                    <ActionForm action={verifierVirementAction}>
-                      <input type="hidden" name="reference" value={x.reference} />
-                      <SubmitButton variant="outline" pendingLabel="Interrogation…">Redemander à Notch Pay</SubmitButton>
-                    </ActionForm>
-                  )}
-                  <ActionForm action={trancherVirementAction} className="space-y-2">
-                    <input type="hidden" name="reference" value={x.reference} />
-                    <input type="hidden" name="decision" value="reussi" />
-                    {!x.fournisseur_reference && (
-                      <input name="fournisseur_reference" className="field" placeholder="Référence chez Notch Pay" required minLength={3} />
+                {!lecture && (
+                  <div className="mt-3 grid gap-3 lg:grid-cols-3">
+                    {x.fournisseur_reference && (
+                      <ActionForm action={verifierVirementAction}>
+                        <input type="hidden" name="reference" value={x.reference} />
+                        <SubmitButton variant="outline" pendingLabel="Interrogation…">Redemander à Notch Pay</SubmitButton>
+                      </ActionForm>
                     )}
-                    <SubmitButton variant="secondary" pendingLabel="Enregistrement…">Reçu par le destinataire</SubmitButton>
-                  </ActionForm>
-                  <ActionForm action={trancherVirementAction}>
-                    <input type="hidden" name="reference" value={x.reference} />
-                    <input type="hidden" name="decision" value="echoue" />
-                    <SubmitButton variant="outline" pendingLabel="Enregistrement…">Jamais parti</SubmitButton>
-                  </ActionForm>
-                </div>
+                    <ActionForm action={trancherVirementAction} className="space-y-2">
+                      <input type="hidden" name="reference" value={x.reference} />
+                      <input type="hidden" name="decision" value="reussi" />
+                      {!x.fournisseur_reference && (
+                        <input name="fournisseur_reference" className="field" placeholder="Référence chez Notch Pay" required minLength={3} />
+                      )}
+                      <SubmitButton variant="secondary" pendingLabel="Enregistrement…">Reçu par le destinataire</SubmitButton>
+                    </ActionForm>
+                    <ActionForm action={trancherVirementAction}>
+                      <input type="hidden" name="reference" value={x.reference} />
+                      <input type="hidden" name="decision" value="echoue" />
+                      <SubmitButton variant="outline" pendingLabel="Enregistrement…">Jamais parti</SubmitButton>
+                    </ActionForm>
+                  </div>
+                )}
               </li>
             ))}
           </ul>
@@ -237,20 +241,22 @@ export default async function PaiementsPage() {
                       )}
                     </p>
                   </div>
-                  <div className="space-y-2">
-                    <ActionForm action={statuerCompteReversementAction}>
-                      <input type="hidden" name="entreprise_id" value={x.entreprise_id} />
-                      <input type="hidden" name="telephone" value={x.telephone} />
-                      <input type="hidden" name="decision" value="valide" />
-                      <SubmitButton pendingLabel="Validation…">Vérifié avec le gérant</SubmitButton>
-                    </ActionForm>
-                    <ActionForm action={statuerCompteReversementAction} className="flex gap-2">
-                      <input type="hidden" name="entreprise_id" value={x.entreprise_id} />
-                      <input type="hidden" name="decision" value="refuse" />
-                      <input name="motif" className="field" placeholder="Motif du refus" required aria-label="Motif du refus" />
-                      <SubmitButton variant="outline" pendingLabel="…">Refuser</SubmitButton>
-                    </ActionForm>
-                  </div>
+                  {!lecture && (
+                    <div className="space-y-2">
+                      <ActionForm action={statuerCompteReversementAction}>
+                        <input type="hidden" name="entreprise_id" value={x.entreprise_id} />
+                        <input type="hidden" name="telephone" value={x.telephone} />
+                        <input type="hidden" name="decision" value="valide" />
+                        <SubmitButton pendingLabel="Validation…">Vérifié avec le gérant</SubmitButton>
+                      </ActionForm>
+                      <ActionForm action={statuerCompteReversementAction} className="flex gap-2">
+                        <input type="hidden" name="entreprise_id" value={x.entreprise_id} />
+                        <input type="hidden" name="decision" value="refuse" />
+                        <input name="motif" className="field" placeholder="Motif du refus" required aria-label="Motif du refus" />
+                        <SubmitButton variant="outline" pendingLabel="…">Refuser</SubmitButton>
+                      </ActionForm>
+                    </div>
+                  )}
                 </li>
               );
             })}
@@ -272,7 +278,7 @@ export default async function PaiementsPage() {
               const compte = CHIP_COMPTE[x.compte_statut ?? ''] ?? { label: 'Aucun numéro déclaré', chip: 'chip-neutre' };
               const dispo = n(x.disponible_fcfa);
               // Un reversement en cours (ou à vérifier) bloque le suivant : la base le refuserait.
-              const peutVerser = dispo > 0 && x.compte_statut === 'valide' && n(x.en_cours_fcfa) === 0;
+              const peutVerser = !lecture && dispo > 0 && x.compte_statut === 'valide' && n(x.en_cours_fcfa) === 0;
               return (
                 <li key={x.entreprise_id} className="grid gap-3 px-5 py-4 lg:grid-cols-[1fr_22rem]">
                   <div className="text-body-sm">
@@ -346,6 +352,8 @@ export default async function PaiementsPage() {
                   <div className="space-y-2">
                     {r ? (
                       <p className={STATUTS_VIREMENT[r.statut].chip}>Remboursement {STATUTS_VIREMENT[r.statut].label.toLowerCase()}</p>
+                    ) : lecture ? (
+                      <p className="chip-relance">À rembourser</p>
                     ) : (
                       <>
                         {ouverts && (
@@ -382,7 +390,7 @@ export default async function PaiementsPage() {
             {virements.slice(0, 50).map((x) => (
               <li key={x.id} className="px-5 py-3">
                 <LigneVirement v={x} />
-                {x.statut === 'envoye' && x.fournisseur_reference && (
+                {!lecture && x.statut === 'envoye' && x.fournisseur_reference && (
                   <ActionForm action={verifierVirementAction} className="mt-2">
                     <input type="hidden" name="reference" value={x.reference} />
                     <SubmitButton variant="ghost" pendingLabel="Interrogation…">Redemander à Notch Pay</SubmitButton>

@@ -50,19 +50,22 @@ describe('rôles des portails retirés (collecteur, enterprise)', () => {
   });
 });
 
-describe('observateur : consulter l’activité, rien de plus', () => {
+describe('observateur : lire l’administration, sans rien modifier', () => {
   it('ne se demande pas à l’inscription', () => expect(isSelfServiceRole('observateur')).toBe(false));
-  it.each(['/dashboard', '/dashboard/export', '/dashboard/indicateurs', '/dashboard/indicateurs/export', '/settings'])(
+  it.each(['/dashboard', '/dashboard/export', '/dashboard/indicateurs', '/dashboard/indicateurs/export', '/dashboard/zones',
+    '/dashboard/precollecteurs', '/dashboard/paiements', '/dashboard/parts', '/dashboard/accompagnements', '/dashboard/etiquettes', '/dashboard/incidents', '/settings'])(
     'ouvre %s',
     (p) => expect(canAccessPath('observateur', p)).toBe(true),
   );
   it.each([
-    '/dashboard/zones', '/dashboard/precollecteurs', '/dashboard/paiements', '/dashboard/parts', '/dashboard/accompagnements',
-    '/dashboard/etiquettes', '/dashboard/incidents', '/dashboard/acces', '/dashboard/documents', '/dashboard/page-future',
+    '/dashboard/acces', '/dashboard/documents', '/dashboard/page-future', '/dashboard/etiquettes/abc/planche', '/api/identite',
     '/precollecteur', '/citoyen', '/employe',
   ])('n’ouvre pas %s', (p) => expect(canAccessPath('observateur', p)).toBe(false));
-  it('son menu ne montre que ses deux pages', () => {
-    expect(navPourRole(DASHBOARD_NAV, 'observateur').map((i) => i.href)).toEqual(['/dashboard', '/dashboard/indicateurs']);
+  it('son menu ne montre que ses neuf pages', () => {
+    expect(navPourRole(DASHBOARD_NAV, 'observateur').map((i) => i.href)).toEqual([
+      '/dashboard', '/dashboard/indicateurs', '/dashboard/zones', '/dashboard/precollecteurs', '/dashboard/paiements', '/dashboard/parts',
+      '/dashboard/accompagnements', '/dashboard/etiquettes', '/dashboard/incidents',
+    ]);
     expect(libelleEspace('mairie', 'observateur')).toBe('Consultation');
   });
 });

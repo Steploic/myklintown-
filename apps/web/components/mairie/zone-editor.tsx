@@ -51,6 +51,7 @@ export function ZoneEditor({
   communes,
   espace = 'administration',
   reperes,
+  lecture = false,
 }: {
   zones: ZoneEdit[];
   voisines?: ZoneVoisine[];
@@ -65,6 +66,8 @@ export function ZoneEditor({
   espace?: 'administration' | 'precollecteur';
   /** Abonnés à montrer en petits repères (le précollecteur trace autour de ses clients). */
   reperes?: { id: string; nom: string; lat: number; lng: number }[];
+  /** Observateur : voir les zones, sans tracer, affecter ni supprimer. */
+  lecture?: boolean;
 }) {
   const estPreco = espace === 'precollecteur';
   const router = useRouter();
@@ -186,7 +189,7 @@ export function ZoneEditor({
               )}
             </p>
           )}
-          {!dessin && (estPreco || communes.length > 0) && (
+          {!lecture && !dessin && (estPreco || communes.length > 0) && (
             <button type="button" className="btn-primary" onClick={() => commencer()}>
               <Plus size={16} /> Dessiner une zone
             </button>
@@ -305,14 +308,16 @@ export function ZoneEditor({
                   {zoneSel.entreprises.map((e) => (
                     <li key={e.id} className="flex items-center justify-between rounded-md bg-muted/60 px-3 py-2 text-body-sm">
                       <span className="font-medium">{e.nom}</span>
-                      <button type="button" onClick={() => agir(() => retirerAffectationAction(zoneSel.id, e.id))} className="text-muted-foreground hover:text-terrain-stop" aria-label={`Retirer ${e.nom}`}>
-                        <X size={16} />
-                      </button>
+                      {!lecture && (
+                        <button type="button" onClick={() => agir(() => retirerAffectationAction(zoneSel.id, e.id))} className="text-muted-foreground hover:text-terrain-stop" aria-label={`Retirer ${e.nom}`}>
+                          <X size={16} />
+                        </button>
+                      )}
                     </li>
                   ))}
                 </ul>
               )}
-              {entreprises.filter((e) => !zoneSel.entreprises.some((x) => x.id === e.id)).length > 0 && (
+              {!lecture && entreprises.filter((e) => !zoneSel.entreprises.some((x) => x.id === e.id)).length > 0 && (
                 <select
                   className="field mt-2"
                   value=""
@@ -329,21 +334,23 @@ export function ZoneEditor({
               )}
             </div>
             )}
-            <div className="flex gap-2 border-t border-border pt-4">
-              <button type="button" onClick={() => commencer(zoneSel)} className="btn-outline flex-1"><PenLine size={16} /> Modifier</button>
-              <button
-                type="button"
-                onClick={() => {
-                  if (confirm(`Supprimer la zone « ${zoneSel.nom} » ? Les abonnés qui y sont rattachés perdront leur zone.`)) {
-                    agir(() => (estPreco ? supprimerMaZoneAction(zoneSel.id) : supprimerZoneAction(zoneSel.id)));
-                    setSelection(null);
-                  }
-                }}
-                className="btn-outline flex-1 text-terrain-stop"
-              >
-                <Trash2 size={16} /> Supprimer
-              </button>
-            </div>
+            {!lecture && (
+              <div className="flex gap-2 border-t border-border pt-4">
+                <button type="button" onClick={() => commencer(zoneSel)} className="btn-outline flex-1"><PenLine size={16} /> Modifier</button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (confirm(`Supprimer la zone « ${zoneSel.nom} » ? Les abonnés qui y sont rattachés perdront leur zone.`)) {
+                      agir(() => (estPreco ? supprimerMaZoneAction(zoneSel.id) : supprimerZoneAction(zoneSel.id)));
+                      setSelection(null);
+                    }
+                  }}
+                  className="btn-outline flex-1 text-terrain-stop"
+                >
+                  <Trash2 size={16} /> Supprimer
+                </button>
+              </div>
+            )}
           </div>
         ) : (
           <div className="card-soft p-5">
@@ -353,7 +360,7 @@ export function ZoneEditor({
               <p className="text-body-sm text-muted-foreground">
                 {estPreco
                   ? 'Aucune zone : tracez votre secteur avec « Dessiner une zone ». Vos abonnés y seront rangés d’office.'
-                  : communes.length ? 'Aucune zone : commencez par « Dessiner une zone ».' : 'Aucune commune n’est rattachée à votre compte : vous ne pouvez pas encore tracer de zone.'}
+                  : lecture ? 'Aucune zone pour le moment.' : communes.length ? 'Aucune zone : commencez par « Dessiner une zone ».' : 'Aucune commune n’est rattachée à votre compte : vous ne pouvez pas encore tracer de zone.'}
               </p>
             ) : (
               <ul className="space-y-1">

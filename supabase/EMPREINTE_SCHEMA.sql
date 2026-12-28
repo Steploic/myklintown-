@@ -17,9 +17,9 @@
 --     des écarts : elles servent à l'analyse.
 --
 -- Fichier GÉNÉRÉ par supabase/tests-securite/empreinte.mjs à partir des
--- migrations du dépôt (dernière : 20261228000041_role_observateur). Ne pas le modifier à la main :
+-- migrations du dépôt (dernière : 20261228000042_observateur_lecture). Ne pas le modifier à la main :
 -- après toute nouvelle migration, `npm run empreinte` dans supabase/tests-securite.
--- Empreinte attendue : 191 fonctions, 67 tables, 119 politiques, 79 déclencheurs, 168 index, 367 contraintes, 23 types, 4 stockages.
+-- Empreinte attendue : 191 fonctions, 67 tables, 132 politiques, 79 déclencheurs, 168 index, 367 contraintes, 23 types, 4 stockages.
 -- =============================================================================
 with attendu (categorie, objet, valeur, migration) as (
   values
@@ -596,7 +596,7 @@ with attendu (categorie, objet, valeur, migration) as (
     ('fonction', 'part_mykt_depuis()', '4914755594d6|invoker|search_path=public|anon=non|connecte=oui', '20261221000038_part_myklintown'),
     ('fonction', 'part_mykt_due(p paiements_clients)', '80736723faca|invoker|search_path=public|anon=non|connecte=non', '20261221000038_part_myklintown'),
     ('fonction', 'part_precollecteur(p_montant integer, p_commission integer, p_a_rembourser integer)', '766afe21bfc6|invoker|search_path=public|anon=non|connecte=oui', '20261129000030_reversements_remboursements'),
-    ('fonction', 'parts_myklintown()', 'b1fa2cebcb6e|definer|search_path=public|anon=non|connecte=oui', '20261221000038_part_myklintown'),
+    ('fonction', 'parts_myklintown()', 'd942fbb84555|definer|search_path=public|anon=non|connecte=oui', '20261228000042_observateur_lecture'),
     ('fonction', 'passages_faits_semaine(p_clients uuid[], p_lundi date, p_sauf_tournee uuid)', '7910d943e060|definer|search_path=public|anon=non|connecte=oui', '20261130000034_passages_semaine'),
     ('fonction', 'peut_agir_sur_tournee(p_tournee uuid)', 'ef20f4e1c52f|definer|search_path=public|anon=non|connecte=oui', '20261005000007_espace_employe'),
     ('fonction', 'pieces_manquantes(p_entreprise uuid)', '065a76e8b8e2|invoker|search_path=public|anon=non|connecte=oui', '20261130000035_cni_interrupteur'),
@@ -632,7 +632,7 @@ with attendu (categorie, objet, valeur, migration) as (
     ('fonction', 'secteur_couvre(p_entreprise uuid, p_quartiers text[], p_commune uuid, p_quartier text)', '5748102e6233|invoker|search_path=public|anon=non|connecte=non', '20261111000019_devis_routage'),
     ('fonction', 'set_updated_at()', 'ba151046deb2|invoker|search_path=public|anon=non|connecte=oui', '20261011000009_audit_securite'),
     ('fonction', 'solde_part_mykt(p_entreprise uuid)', '4265d4eb0d4f|definer|search_path=public|anon=non|connecte=non', '20261221000038_part_myklintown'),
-    ('fonction', 'soldes_reversement()', 'e77dfd3faab3|definer|search_path=public|anon=non|connecte=oui', '20261129000030_reversements_remboursements'),
+    ('fonction', 'soldes_reversement()', '667f2e5cb5cd|definer|search_path=public|anon=non|connecte=oui', '20261228000042_observateur_lecture'),
     ('fonction', 'soumettre_mon_dossier()', '579ab7e41848|definer|search_path=public|anon=non|connecte=oui', '20261109000017_dossier_precollecteur_annuaire'),
     ('fonction', 'souscrire_client(p_entreprise uuid, p_plan uuid, p_nom text, p_telephone text, p_adresse text, p_quartier text, p_lat double precision, p_lng double precision)', 'f71e2ed639e4|definer|search_path=public, extensions|anon=non|connecte=oui', '20260928000004_pivot_precollecteurs'),
     ('fonction', 'spatial_ref_sys_lecture_seule()', 'bbfb244c43b6|invoker|search_path=public|anon=non|connecte=oui', '20261011000009_audit_securite'),
@@ -645,7 +645,7 @@ with attendu (categorie, objet, valeur, migration) as (
     ('fonction', 'supervise_zone(p_zone uuid)', '977a1b1ac846|definer|search_path=public|anon=non|connecte=oui', '20261019000016_mairie_par_commune'),
     ('fonction', 'supervision_activite(p_semaines integer)', '42336455385e|definer|search_path=public|anon=non|connecte=oui', '20261228000041_role_observateur'),
     ('fonction', 'supervision_demandes()', '83a27d8da70b|definer|search_path=public|anon=non|connecte=oui', '20261228000041_role_observateur'),
-    ('fonction', 'supervision_precollecteurs()', '068cd2524f13|definer|search_path=public|anon=non|connecte=oui', '20261228000041_role_observateur'),
+    ('fonction', 'supervision_precollecteurs()', '718408e78c66|definer|search_path=public|anon=non|connecte=oui', '20261228000042_observateur_lecture'),
     ('fonction', 'supervision_zones()', '213b3f0a6f59|definer|search_path=public|anon=non|connecte=oui', '20261228000041_role_observateur'),
     ('fonction', 'taux_part_mykt()', '251ec8da4aa8|invoker|search_path=public|anon=non|connecte=oui', '20261221000038_part_myklintown'),
     ('fonction', 'terrain_blocage_actif()', '5a04fdacd122|invoker|search_path=public|anon=non|connecte=oui', '20261019000013_delai_grace_blocage'),
@@ -832,6 +832,7 @@ with attendu (categorie, objet, valeur, migration) as (
     ('politique', 'public.abonnements · abonnements_write_mairie', 'all|permissive|authenticated|using=91f199a8|check=91f199a8', '20260831000003_securite_rls_et_roles'),
     ('politique', 'public.acceptations_documents · acceptations_documents_lecture', 'select|permissive|authenticated|using=b9da9035|check=d41d8cd9', '20261019000014_charte_facture_conforme'),
     ('politique', 'public.accompagnements · accompagnements_lecture', 'select|permissive|authenticated|using=e151e9dd|check=d41d8cd9', '20261127000029_accompagnement_conformite'),
+    ('politique', 'public.accompagnements · accompagnements_observateur', 'select|permissive|authenticated|using=25dd823e|check=d41d8cd9', '20261228000042_observateur_lecture'),
     ('politique', 'public.articles_marketplace · articles_marketplace_owner_write', 'all|permissive|authenticated|using=30ed28d6|check=d41d8cd9', '20261011000009_audit_securite'),
     ('politique', 'public.articles_marketplace · articles_marketplace_public_read', 'select|permissive|authenticated|using=b326b506|check=d41d8cd9', '20260831000003_securite_rls_et_roles'),
     ('politique', 'public.bacs · bacs_read', 'select|permissive|authenticated|using=d88f572a|check=d41d8cd9', '20260831000003_securite_rls_et_roles'),
@@ -854,6 +855,7 @@ with attendu (categorie, objet, valeur, migration) as (
     ('politique', 'public.communes · communes_read_public', 'select|permissive|anon|using=b326b506|check=d41d8cd9', '20261004000006_retours_tests_equipe'),
     ('politique', 'public.communes · communes_write_admin', 'all|permissive|authenticated|using=282fc13b|check=282fc13b', '20261019000015_nettoyage_demo_douala'),
     ('politique', 'public.comptes_reversement · comptes_reversement_lecture', 'select|permissive|authenticated|using=628660a3|check=d41d8cd9', '20261129000030_reversements_remboursements'),
+    ('politique', 'public.comptes_reversement · comptes_reversement_observateur', 'select|permissive|authenticated|using=25dd823e|check=d41d8cd9', '20261228000042_observateur_lecture'),
     ('politique', 'public.couts_exploitation · couts_gerant', 'all|permissive|authenticated|using=628660a3|check=628660a3', '20261013000011_indicateurs_pilote'),
     ('politique', 'public.demandes_abonnement · demandes_abonnement_annuler', 'update|permissive|authenticated|using=eb0c41d2|check=2c6b05ef', '20261004000006_retours_tests_equipe'),
     ('politique', 'public.demandes_abonnement · demandes_abonnement_soi', 'select|permissive|authenticated|using=35914203|check=d41d8cd9', '20261004000006_retours_tests_equipe'),
@@ -868,11 +870,15 @@ with attendu (categorie, objet, valeur, migration) as (
     ('politique', 'public.employes · employes_agent', 'select|permissive|authenticated|using=686aa0b3|check=d41d8cd9', '20261005000007_espace_employe'),
     ('politique', 'public.employes · employes_membres', 'all|permissive|authenticated|using=628660a3|check=628660a3', '20261005000007_espace_employe'),
     ('politique', 'public.entreprise_communes · entreprise_communes_lecture', 'select|permissive|authenticated|using=cc72c042|check=d41d8cd9', '20261109000017_dossier_precollecteur_annuaire'),
+    ('politique', 'public.entreprise_communes · entreprise_communes_observateur', 'select|permissive|authenticated|using=25dd823e|check=d41d8cd9', '20261228000042_observateur_lecture'),
     ('politique', 'public.entreprise_membres · membres_lecture', 'select|permissive|authenticated|using=5a8cbf11|check=d41d8cd9', '20261019000016_mairie_par_commune'),
     ('politique', 'public.entreprises · entreprises_lecture', 'select|permissive|authenticated|using=c97e9db5|check=d41d8cd9', '20261019000016_mairie_par_commune'),
     ('politique', 'public.entreprises · entreprises_maj', 'update|permissive|authenticated|using=2708ca82|check=2708ca82', '20261005000007_espace_employe'),
+    ('politique', 'public.entreprises · entreprises_observateur', 'select|permissive|authenticated|using=25dd823e|check=d41d8cd9', '20261228000042_observateur_lecture'),
     ('politique', 'public.etiquettes · etiquettes_lecture', 'select|permissive|authenticated|using=4c73cdde|check=d41d8cd9', '20261212000036_etiquettes_stock'),
+    ('politique', 'public.etiquettes · etiquettes_observateur', 'select|permissive|authenticated|using=25dd823e|check=d41d8cd9', '20261228000042_observateur_lecture'),
     ('politique', 'public.etiquettes_lots · etiquettes_lots_lecture', 'select|permissive|authenticated|using=ff4732a0|check=d41d8cd9', '20261212000036_etiquettes_stock'),
+    ('politique', 'public.etiquettes_lots · etiquettes_lots_observateur', 'select|permissive|authenticated|using=25dd823e|check=d41d8cd9', '20261228000042_observateur_lecture'),
     ('politique', 'public.factures · factures_agent', 'select|permissive|authenticated|using=686aa0b3|check=d41d8cd9', '20261005000007_espace_employe'),
     ('politique', 'public.factures · factures_client', 'select|permissive|authenticated|using=8f1b397f|check=d41d8cd9', '20260928000004_pivot_precollecteurs'),
     ('politique', 'public.factures · factures_gerant_emission', 'insert|permissive|authenticated|using=d41d8cd9|check=628660a3', '20261019000014_charte_facture_conforme'),
@@ -881,6 +887,7 @@ with attendu (categorie, objet, valeur, migration) as (
     ('politique', 'public.incidents_precollecte · incidents_pc_insert', 'insert|permissive|authenticated|using=d41d8cd9|check=274a8030', '20261118000026_quartiers_signalements_demo'),
     ('politique', 'public.incidents_precollecte · incidents_pc_lecture', 'select|permissive|authenticated|using=f9707c06|check=d41d8cd9', '20261019000016_mairie_par_commune'),
     ('politique', 'public.incidents_precollecte · incidents_pc_maj', 'update|permissive|authenticated|using=2efd5ef2|check=2efd5ef2', '20261019000016_mairie_par_commune'),
+    ('politique', 'public.incidents_precollecte · incidents_precollecte_observateur', 'select|permissive|authenticated|using=25dd823e|check=d41d8cd9', '20261228000042_observateur_lecture'),
     ('politique', 'public.incidents_terrain · incidents_terrain_owner_insert', 'insert|permissive|authenticated|using=d41d8cd9|check=db68872d', '20261011000009_audit_securite'),
     ('politique', 'public.incidents_terrain · incidents_terrain_owner_or_mairie', 'select|permissive|authenticated|using=b8ae9b46|check=d41d8cd9', '20261011000009_audit_securite'),
     ('politique', 'public.invitations_employe · invitations_gerant', 'select|permissive|authenticated|using=628660a3|check=d41d8cd9', '20261005000007_espace_employe'),
@@ -892,12 +899,14 @@ with attendu (categorie, objet, valeur, migration) as (
     ('politique', 'public.mouvements_stock · stock_read', 'select|permissive|authenticated|using=acc911b1|check=d41d8cd9', '20260831000003_securite_rls_et_roles'),
     ('politique', 'public.moyens_encaissement · moyens_encaissement_lecture', 'select|permissive|authenticated|using=d0a191ff|check=d41d8cd9', '20261217000037_paiement_direct'),
     ('politique', 'public.moyens_myklintown · moyens_myklintown_lecture', 'select|permissive|authenticated|using=60647067|check=d41d8cd9', '20261221000038_part_myklintown'),
+    ('politique', 'public.moyens_myklintown · moyens_myklintown_observateur', 'select|permissive|authenticated|using=25dd823e|check=d41d8cd9', '20261228000042_observateur_lecture'),
     ('politique', 'public.paiements · paiements_read', 'select|permissive|authenticated|using=d6753f67|check=d41d8cd9', '20260831000003_securite_rls_et_roles'),
     ('politique', 'public.paiements · paiements_write_mairie', 'all|permissive|authenticated|using=91f199a8|check=91f199a8', '20260831000003_securite_rls_et_roles'),
     ('politique', 'public.paiements_clients · paiements_client', 'select|permissive|authenticated|using=49234684|check=d41d8cd9', '20260928000004_pivot_precollecteurs'),
     ('politique', 'public.paiements_clients · paiements_clients_agent', 'select|permissive|authenticated|using=686aa0b3|check=d41d8cd9', '20261005000007_espace_employe'),
     ('politique', 'public.paiements_clients · paiements_clients_membres', 'all|permissive|authenticated|using=628660a3|check=628660a3', '20261005000007_espace_employe'),
     ('politique', 'public.paiements_en_ligne · paiements_en_ligne_lecture', 'select|permissive|authenticated|using=8c4db57e|check=d41d8cd9', '20261006000008_paiement_en_ligne'),
+    ('politique', 'public.paiements_en_ligne · paiements_en_ligne_observateur', 'select|permissive|authenticated|using=25dd823e|check=d41d8cd9', '20261228000042_observateur_lecture'),
     ('politique', 'public.parametres_plateforme · parametres_admin', 'all|permissive|authenticated|using=282fc13b|check=282fc13b', '20260928000004_pivot_precollecteurs'),
     ('politique', 'public.parametres_plateforme · parametres_lecture', 'select|permissive|authenticated|using=b326b506|check=d41d8cd9', '20260928000004_pivot_precollecteurs'),
     ('politique', 'public.pieces_identite · pieces_identite_lecture', 'select|permissive|authenticated|using=628660a3|check=d41d8cd9', '20261130000033_pieces_identite'),
@@ -935,18 +944,22 @@ with attendu (categorie, objet, valeur, migration) as (
     ('politique', 'public.tricycles · tricycles_agent', 'select|permissive|authenticated|using=686aa0b3|check=d41d8cd9', '20261005000007_espace_employe'),
     ('politique', 'public.tricycles · tricycles_membres', 'all|permissive|authenticated|using=628660a3|check=628660a3', '20261005000007_espace_employe'),
     ('politique', 'public.versements_part · versements_part_lecture', 'select|permissive|authenticated|using=628660a3|check=d41d8cd9', '20261221000038_part_myklintown'),
+    ('politique', 'public.versements_part · versements_part_observateur', 'select|permissive|authenticated|using=25dd823e|check=d41d8cd9', '20261228000042_observateur_lecture'),
     ('politique', 'public.virements · virements_lecture', 'select|permissive|authenticated|using=628660a3|check=d41d8cd9', '20261129000030_reversements_remboursements'),
+    ('politique', 'public.virements · virements_observateur', 'select|permissive|authenticated|using=25dd823e|check=d41d8cd9', '20261228000042_observateur_lecture'),
     ('politique', 'public.zone_affectations · affectations_ecriture', 'all|permissive|authenticated|using=ecf653e2|check=53059b9e', '20261126000027_sans_mairie'),
     ('politique', 'public.zone_affectations · affectations_lecture', 'select|permissive|authenticated|using=b326b506|check=d41d8cd9', '20260928000004_pivot_precollecteurs'),
     ('politique', 'public.zones · zones_ecriture', 'all|permissive|authenticated|using=f94186cc|check=f94186cc', '20261126000027_sans_mairie'),
     ('politique', 'public.zones · zones_lecture', 'select|permissive|authenticated|using=b326b506|check=d41d8cd9', '20260928000004_pivot_precollecteurs'),
     ('politique', 'storage.objects · dossiers_depot', 'insert|permissive|authenticated|using=d41d8cd9|check=c8c0a976', '20261109000017_dossier_precollecteur_annuaire'),
     ('politique', 'storage.objects · dossiers_lecture', 'select|permissive|authenticated|using=97efaf7e|check=d41d8cd9', '20261109000017_dossier_precollecteur_annuaire'),
+    ('politique', 'storage.objects · dossiers_observateur', 'select|permissive|authenticated|using=ed2c4b58|check=d41d8cd9', '20261228000042_observateur_lecture'),
     ('politique', 'storage.objects · identites_depot', 'insert|permissive|authenticated|using=d41d8cd9|check=750b5944', '20261130000033_pieces_identite'),
     ('politique', 'storage.objects · identites_lecture', 'select|permissive|authenticated|using=a19e411b|check=d41d8cd9', '20261130000033_pieces_identite'),
     ('politique', 'storage.objects · logos_depot', 'insert|permissive|authenticated|using=d41d8cd9|check=4fb800e4', '20261109000017_dossier_precollecteur_annuaire'),
     ('politique', 'storage.objects · preuves_depot', 'insert|permissive|authenticated|using=d41d8cd9|check=c7e98356', '20261118000026_quartiers_signalements_demo'),
     ('politique', 'storage.objects · preuves_lecture', 'select|permissive|authenticated|using=86ad5fff|check=d41d8cd9', '20261019000016_mairie_par_commune'),
+    ('politique', 'storage.objects · preuves_observateur', 'select|permissive|authenticated|using=2fb127f9|check=d41d8cd9', '20261228000042_observateur_lecture'),
     ('stockage', 'dossiers', 'privé|taille=5242880|types=application/pdf,image/jpeg,image/png,image/webp', '20261109000017_dossier_precollecteur_annuaire'),
     ('stockage', 'identites', 'privé|taille=5242880|types=image/jpeg,image/png,image/webp', '20261130000033_pieces_identite'),
     ('stockage', 'logos', 'public|taille=1048576|types=image/jpeg,image/png,image/webp', '20261109000017_dossier_precollecteur_annuaire'),
@@ -1169,7 +1182,7 @@ infos (categorie, objet, detail) as (
 select etat, categorie, objet, migration, detail
 from (
   select 0 as rang, 'OK' as etat, 'synthèse' as categorie, 'aucun écart' as objet,
-         '20261228000041_role_observateur' as migration,
+         '20261228000042_observateur_lecture' as migration,
          (select count(*) from attendu)::text || ' objets conformes aux migrations' as detail
    where not exists (select 1 from ecarts)
   union all

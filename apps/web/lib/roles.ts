@@ -88,12 +88,13 @@ export const ROLE_ALLOWED_PREFIXES: Record<UserRole, readonly string[]> = {
   mairie: ['/dashboard', '/settings'],
   enterprise: ['/settings'],
   admin: ['/citoyen', '/precollecteur', '/dashboard', '/settings'],
-  // Ses pages d'agrégats sont listées une à une : voir OBSERVATEUR_PAGES.
+  // Ses pages sont listées une à une : voir OBSERVATEUR_PAGES.
   observateur: ['/settings'],
 };
 
 /**
- * Observateur (migration 20261228000041) : consulter l'activité, rien de plus.
+ * Observateur (migrations 20261228000041 et 42) : lire l'administration, sans rien
+ * modifier. Ni les demandes d'accès, ni les textes, ni les planches à imprimer.
  * Chemins EXACTS, pas des préfixes : une nouvelle page de l'administration ne
  * lui est jamais ouverte par défaut.
  */
@@ -102,7 +103,17 @@ export const OBSERVATEUR_PAGES: readonly string[] = [
   '/dashboard/export',
   '/dashboard/indicateurs',
   '/dashboard/indicateurs/export',
+  '/dashboard/zones',
+  '/dashboard/precollecteurs',
+  '/dashboard/paiements',
+  '/dashboard/parts',
+  '/dashboard/accompagnements',
+  '/dashboard/etiquettes',
+  '/dashboard/incidents',
 ];
+
+/** Lit les pages de l'équipe : l'administrateur, et l'observateur (sans aucune action). */
+export const consulteAdministration = (role: string | null | undefined) => role === 'admin' || role === 'observateur';
 
 /** Ce rôle a-t-il le droit d'ouvrir ce chemin ? Refuse par défaut. */
 export function canAccessPath(role: string | null | undefined, pathname: string): boolean {
