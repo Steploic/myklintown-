@@ -1,5 +1,13 @@
 # 🔧 Restauration du backend MyKlinTown
 
+> ## ⛔ Guide dépassé (août 2026)
+>
+> **Pour restaurer la base, suivre [`sauvegarde/README.md`](sauvegarde/README.md).**
+> Ne plus exécuter `setup_all.sql`, `setup_rls.sql` ni `seed.sql` : ils installent la
+> base d'avant les 38 migrations. Ce guide est gardé pour ses étapes 4 à 7 (réglages de
+> connexion, clés, variables de Vercel).
+
+
 > ## ⚠️ Lire ceci d'abord — deux situations très différentes
 >
 > **Cas A — le projet Supabase existe encore, en pause.** C'est le cas de
