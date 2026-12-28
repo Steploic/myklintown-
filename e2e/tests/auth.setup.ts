@@ -18,6 +18,7 @@ const COMPTES: [string, RegExp][] = [
   ['acces', /\/citoyen/],
   ['mairie', /\/(dashboard|citoyen)/],
   ['admin', /\/(dashboard|citoyen)/],
+  ['observateur', /\/(dashboard|citoyen)/],
 ];
 
 for (const [cle, destination] of COMPTES) {

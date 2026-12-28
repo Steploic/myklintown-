@@ -151,7 +151,7 @@ export async function compte(cle: string, roleDemande: 'citoyen' | 'precollecteu
   return { sb, id: userId, email, role };
 }
 
-const ROLES_PROMUS: Record<string, 'admin' | 'mairie'> = { admin: 'admin', mairie: 'mairie', mairieDouala: 'mairie' };
+const ROLES_PROMUS: Record<string, 'admin' | 'mairie' | 'observateur'> = { admin: 'admin', observateur: 'observateur', mairie: 'mairie', mairieDouala: 'mairie' };
 
 /**
  * Commune des comptes de test (Mairie, précollecteurs) : Yaoundé III. Depuis la
@@ -276,7 +276,7 @@ async function creerSurBaseDeTest(email: string, motDePasse: string, metadonnees
 }
 
 /** Promotion par la clé secrète du projet de TEST. Jamais sur la production. */
-async function promouvoirSurBaseDeTest(email: string, role: 'admin' | 'mairie') {
+async function promouvoirSurBaseDeTest(email: string, role: 'admin' | 'mairie' | 'observateur') {
   if (BASE !== 'test' || !ENV_TESTS.SUPABASE_SECRET_KEY) return;
   const service = serviceBaseDeTest();
   const { error } = await service.rpc('promouvoir_utilisateur', { p_email: email, p_role: role });

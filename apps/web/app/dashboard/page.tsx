@@ -39,7 +39,8 @@ export default async function SupervisionPage() {
     accesCommunes(supabase),
   ]);
   // Une Mairie ne voit que ses communes (migration 20261019000016) : on le dit.
-  const territoire = acces.estAdmin || !acces.cloisonne || !acces.communes.length ? 'le territoire' : nomsCommunes(acces.communes);
+  const lecture = acces.observateur; // consultation seule : aucun lien vers les pages de gestion
+  const territoire = acces.estAdmin || lecture || !acces.cloisonne || !acces.communes.length ? 'le territoire' : nomsCommunes(acces.communes);
   const zones = rows<LigneZone>(z.data);
   const precos = rows<{ entreprise_id: string; statut: string; zones: string[]; nb_clients: number }>(p.data);
   const activite = rows<{ semaine: string; prevues: number; realisees: number; non_realisees: number }>(a.data);
@@ -61,17 +62,17 @@ export default async function SupervisionPage() {
         actions={
           <>
             <a href="/dashboard/export" className="btn-outline"><Download size={16} /> Exporter (CSV)</a>
-            <Link href="/dashboard/zones" className="btn-primary"><Shapes size={16} /> Gérer les zones</Link>
+            {!lecture && <Link href="/dashboard/zones" className="btn-primary"><Shapes size={16} /> Gérer les zones</Link>}
           </>
         }
       />
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
-        <Kpi label="Précollecteurs actifs" valeur={nombre(actifs)} detail={`${precos.length} inscrits`} icon={Truck} ton="info" href="/dashboard/precollecteurs" />
-        <Kpi label="Zones couvertes" valeur={`${couvertes} / ${zones.length}`} detail={`${zones.length - couvertes} sans précollecteur`} icon={MapIcon} ton={zones.length - couvertes > 0 ? 'relance' : 'ok'} href="/dashboard/zones" />
+        <Kpi label="Précollecteurs actifs" valeur={nombre(actifs)} detail={`${precos.length} inscrits`} icon={Truck} ton="info" href={lecture ? undefined : '/dashboard/precollecteurs'} />
+        <Kpi label="Zones couvertes" valeur={`${couvertes} / ${zones.length}`} detail={`${zones.length - couvertes} sans précollecteur`} icon={MapIcon} ton={zones.length - couvertes > 0 ? 'relance' : 'ok'} href={lecture ? undefined : '/dashboard/zones'} />
         <Kpi label="Abonnés" valeur={nombre(clients)} detail="actifs, toutes zones" icon={Users} ton="ok" />
         <Kpi label="Collectes (30 j)" valeur={nombre(realisees)} detail={`sur ${nombre(prevues)} prévues · ${pct(realisees, prevues)}`} icon={CheckCircle2} ton="ok" />
-        <Kpi label="Incidents ouverts" valeur={nombre(incidents)} detail="avec preuves" icon={AlertTriangle} ton={incidents ? 'stop' : 'neutre'} href="/dashboard/incidents" />
+        <Kpi label="Incidents ouverts" valeur={nombre(incidents)} detail="avec preuves" icon={AlertTriangle} ton={incidents ? 'stop' : 'neutre'} href={lecture ? undefined : '/dashboard/incidents'} />
       </div>
 
       {zones.length === 0 ? (
@@ -79,8 +80,8 @@ export default async function SupervisionPage() {
           <EmptyState
             icon={Shapes}
             titre="Le territoire n’est pas encore découpé"
-            texte="Tracez les zones de collecte de la commune, puis affectez-y les précollecteurs. Les abonnés seront automatiquement orientés vers le précollecteur de leur zone."
-            action={<Link href="/dashboard/zones" className="btn-primary">Dessiner la première zone</Link>}
+            texte={lecture ? 'Les statistiques par zone s’afficheront dès que des zones seront tracées.' : 'Tracez les zones de collecte de la commune, puis affectez-y les précollecteurs. Les abonnés seront automatiquement orientés vers le précollecteur de leur zone.'}
+            action={lecture ? undefined : <Link href="/dashboard/zones" className="btn-primary">Dessiner la première zone</Link>}
           />
         </div>
       ) : (

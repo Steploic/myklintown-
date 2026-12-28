@@ -17,9 +17,9 @@
 --     des écarts : elles servent à l'analyse.
 --
 -- Fichier GÉNÉRÉ par supabase/tests-securite/empreinte.mjs à partir des
--- migrations du dépôt (dernière : 20261228000040_suivi_taches). Ne pas le modifier à la main :
+-- migrations du dépôt (dernière : 20261228000041_role_observateur). Ne pas le modifier à la main :
 -- après toute nouvelle migration, `npm run empreinte` dans supabase/tests-securite.
--- Empreinte attendue : 190 fonctions, 67 tables, 119 politiques, 79 déclencheurs, 168 index, 367 contraintes, 23 types, 4 stockages.
+-- Empreinte attendue : 191 fonctions, 67 tables, 119 politiques, 79 déclencheurs, 168 index, 367 contraintes, 23 types, 4 stockages.
 -- =============================================================================
 with attendu (categorie, objet, valeur, migration) as (
   values
@@ -536,6 +536,7 @@ with attendu (categorie, objet, valeur, migration) as (
     ('fonction', 'est_equipier(p_tournee uuid)', '6f333a3062a2|definer|search_path=public|anon=non|connecte=oui', '20261005000007_espace_employe'),
     ('fonction', 'est_gerant(p_entreprise uuid)', '03ef861466c8|definer|search_path=public|anon=non|connecte=oui', '20261005000007_espace_employe'),
     ('fonction', 'est_membre(p_entreprise uuid)', '36b7d28eb2bf|definer|search_path=public|anon=non|connecte=oui', '20261114000022_liste_attente_gardes_creation'),
+    ('fonction', 'est_observateur()', '377a39c97d3a|definer|search_path=public|anon=non|connecte=oui', '20261228000041_role_observateur'),
     ('fonction', 'est_superviseur()', 'bdc4b88e4ea1|definer|search_path=public|anon=non|connecte=oui', '20261126000027_sans_mairie'),
     ('fonction', 'etat_taches()', '86f18b13b85b|definer|search_path=public|anon=non|connecte=non', '20261228000040_suivi_taches'),
     ('fonction', 'etat_terrain_client(p_client uuid, p_jour date)', '296286dd2c7e|invoker|search_path=public|anon=non|connecte=non', '20261019000013_delai_grace_blocage'),
@@ -560,7 +561,7 @@ with attendu (categorie, objet, valeur, migration) as (
     ('fonction', 'identite_depart_employe()', '680957436af6|definer|search_path=public|anon=non|connecte=non', '20261130000033_pieces_identite'),
     ('fonction', 'identite_depot_permis(p_nom text)', '90224b55beeb|definer|search_path=public|anon=non|connecte=oui', '20261130000033_pieces_identite'),
     ('fonction', 'identites_a_effacer(p_limite integer)', '5504688df89b|definer|search_path=public|anon=non|connecte=non', '20261130000033_pieces_identite'),
-    ('fonction', 'indicateurs_pilote(p_perimetre text)', '69e607b64a21|definer|search_path=public|anon=non|connecte=oui', '20261019000016_mairie_par_commune'),
+    ('fonction', 'indicateurs_pilote(p_perimetre text)', '97e38b44847e|definer|search_path=public|anon=non|connecte=oui', '20261228000041_role_observateur'),
     ('fonction', 'inscrire_foyer_portail(p_entreprise uuid, p_code text, p_nom text, p_telephone text, p_quartier text, p_adresse text, p_lat double precision, p_lng double precision)', '08dbbb5e26c4|definer|search_path=public|anon=non|connecte=oui', '20261212000036_etiquettes_stock'),
     ('fonction', 'inscrire_mon_entreprise(p_nom text, p_telephone text, p_siege text, p_niu text, p_devise text, p_communes uuid[], p_quartiers text[], p_conditions_acceptees boolean)', 'c639ba16c4f8|definer|search_path=public|anon=non|connecte=oui', '20261109000017_dossier_precollecteur_annuaire'),
     ('fonction', 'instantane_destinataire(p_client uuid)', 'a2b8abc5b9c5|invoker|search_path=public|anon=non|connecte=non', '20261019000014_charte_facture_conforme'),
@@ -642,10 +643,10 @@ with attendu (categorie, objet, valeur, migration) as (
     ('fonction', 'supervise_commune(p_commune uuid)', 'e244b0c2ed18|definer|search_path=public|anon=non|connecte=oui', '20261126000027_sans_mairie'),
     ('fonction', 'supervise_entreprise(p_entreprise uuid)', '24449bd83591|definer|search_path=public|anon=non|connecte=oui', '20261126000027_sans_mairie'),
     ('fonction', 'supervise_zone(p_zone uuid)', '977a1b1ac846|definer|search_path=public|anon=non|connecte=oui', '20261019000016_mairie_par_commune'),
-    ('fonction', 'supervision_activite(p_semaines integer)', '0b77f42f3277|definer|search_path=public|anon=non|connecte=oui', '20261019000016_mairie_par_commune'),
-    ('fonction', 'supervision_demandes()', '1ac21ea65190|definer|search_path=public|anon=non|connecte=oui', '20261019000016_mairie_par_commune'),
-    ('fonction', 'supervision_precollecteurs()', '328c10913fb3|definer|search_path=public|anon=non|connecte=oui', '20261019000016_mairie_par_commune'),
-    ('fonction', 'supervision_zones()', '92324185355d|definer|search_path=public|anon=non|connecte=oui', '20261019000016_mairie_par_commune'),
+    ('fonction', 'supervision_activite(p_semaines integer)', '42336455385e|definer|search_path=public|anon=non|connecte=oui', '20261228000041_role_observateur'),
+    ('fonction', 'supervision_demandes()', '83a27d8da70b|definer|search_path=public|anon=non|connecte=oui', '20261228000041_role_observateur'),
+    ('fonction', 'supervision_precollecteurs()', '068cd2524f13|definer|search_path=public|anon=non|connecte=oui', '20261228000041_role_observateur'),
+    ('fonction', 'supervision_zones()', '213b3f0a6f59|definer|search_path=public|anon=non|connecte=oui', '20261228000041_role_observateur'),
     ('fonction', 'taux_part_mykt()', '251ec8da4aa8|invoker|search_path=public|anon=non|connecte=oui', '20261221000038_part_myklintown'),
     ('fonction', 'terrain_blocage_actif()', '5a04fdacd122|invoker|search_path=public|anon=non|connecte=oui', '20261019000013_delai_grace_blocage'),
     ('fonction', 'traiter_demande_acces(p_demande uuid, p_accepter boolean)', '032ac209180e|definer|search_path=public|anon=non|connecte=oui', '20261019000016_mairie_par_commune'),
@@ -1039,7 +1040,7 @@ with attendu (categorie, objet, valeur, migration) as (
     ('type', 'type_signalement', 'bac_plein,depot_sauvage,retard_collecte,incident_collecteur', '20260526000001_init'),
     ('type', 'type_structure', 'pre_collecte,ecole,b2b,mairie', '20260526000001_init'),
     ('type', 'unite_vente', 'kg,tonne,piece', '20260526000001_init'),
-    ('type', 'user_role', 'citoyen,collecteur,mairie,enterprise,admin,precollecteur,employe', '20261005000007_espace_employe')
+    ('type', 'user_role', 'citoyen,collecteur,mairie,enterprise,admin,precollecteur,employe,observateur', '20261228000041_role_observateur')
 ),
 supprime (categorie, objet, migration) as (
   values
@@ -1168,7 +1169,7 @@ infos (categorie, objet, detail) as (
 select etat, categorie, objet, migration, detail
 from (
   select 0 as rang, 'OK' as etat, 'synthèse' as categorie, 'aucun écart' as objet,
-         '20261228000040_suivi_taches' as migration,
+         '20261228000041_role_observateur' as migration,
          (select count(*) from attendu)::text || ' objets conformes aux migrations' as detail
    where not exists (select 1 from ecarts)
   union all

@@ -23,6 +23,7 @@ export const etat = () =>
     migration0018: boolean;
     migration0019: boolean;
     adminPromu: boolean;
+    observateurPromu: boolean;
     adminEmail: string;
   };
 

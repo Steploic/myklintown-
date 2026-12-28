@@ -27,6 +27,7 @@ import {
   Percent,
   type LucideIcon,
 } from 'lucide-react';
+import { canAccessPath } from './roles';
 
 export interface PortalNavItem {
   href: string;
@@ -117,10 +118,13 @@ export const PORTALS = {
  * (« Administration ») et, si on rouvre leurs accès, aux Mairies.
  */
 export function libelleEspace(portalKey: PortalKey, role: string | null | undefined): string {
-  return portalKey === 'mairie' && role === 'admin' ? 'Administration' : PORTALS[portalKey].role;
+  if (portalKey === 'mairie' && role === 'admin') return 'Administration';
+  if (portalKey === 'mairie' && role === 'observateur') return 'Consultation';
+  return PORTALS[portalKey].role;
 }
 
 /** Entrées de navigation visibles pour ce rôle. */
 export function navPourRole(nav: PortalNavItem[], role: string | null | undefined): PortalNavItem[] {
+  if (role === 'observateur') return nav.filter((i) => canAccessPath(role, i.href));
   return nav.filter((i) => !i.roles || (role != null && i.roles.includes(role)));
 }

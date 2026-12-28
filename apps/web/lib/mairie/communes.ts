@@ -8,6 +8,8 @@ export interface Commune {
 
 export interface AccesCommunes {
   estAdmin: boolean;
+  /** Compte observateur : tous les agrégats, en lecture seule. */
+  observateur: boolean;
   /**
    * La base cloisonne-t-elle la Mairie par commune (migration 20261019000016) ?
    * Sans elle, tout compte Mairie voit toutes les communes, comme avant.
@@ -31,16 +33,18 @@ export async function accesCommunes(supabase: Supa): Promise<AccesCommunes> {
     supabase.from('communes').select('id, nom, code').order('nom'),
     supabase.from('mairie_communes').select('commune_id').eq('user_id', user?.id ?? ''),
   ]);
-  const estAdmin = (p.data as { role?: string } | null)?.role === 'admin';
+  const role = (p.data as { role?: string } | null)?.role;
+  const estAdmin = role === 'admin';
+  const observateur = role === 'observateur';
   const toutes = rows<Commune>(c.data);
   const cloisonne = !mc.error;
-  if (estAdmin || !cloisonne) return { estAdmin, cloisonne, communes: toutes, toutes };
+  if (estAdmin || observateur || !cloisonne) return { estAdmin, observateur, cloisonne, communes: toutes, toutes };
   const miennes = new Set(rows<{ commune_id: string }>(mc.data).map((x) => x.commune_id));
-  return { estAdmin, cloisonne, communes: toutes.filter((x) => miennes.has(x.id)), toutes };
+  return { estAdmin, observateur, cloisonne, communes: toutes.filter((x) => miennes.has(x.id)), toutes };
 }
 
 /** Compte Mairie (pas administrateur) rattaché à aucune commune : il ne voit rien. */
-export const sansCommune = (a: AccesCommunes) => a.cloisonne && !a.estAdmin && a.communes.length === 0;
+export const sansCommune = (a: AccesCommunes) => a.cloisonne && !a.estAdmin && !a.observateur && a.communes.length === 0;
 
 /** En-tête des pages Mairie : ce compte n'est-il rattaché à aucune commune ? (une seule requête) */
 export async function mairieSansCommune(supabase: Supa): Promise<boolean> {
