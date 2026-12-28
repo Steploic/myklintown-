@@ -40,6 +40,11 @@ usage normal dans `PARCOURS`.
 Migration jouée en production mais pas encore fusionnée (branche ouverte) :
 `MIGRATIONS_EN_PLUS=chemin/vers/fichier.sql npm test`.
 
+PostGIS dans `extensions` (déplacement par le support Supabase) :
+`POSTGIS_DEPLACE=1 npm test` rejoue tout après le déplacement. Trois tests échouent
+alors, et c'est attendu : ils cherchent `spatial_ref_sys` dans `public`. À adapter le
+jour où la production est déplacée.
+
 Limite connue : ici le compte qui installe PostGIS est superutilisateur, ce qui
 n'est pas le cas sur Supabase. Le test « spatial_ref_sys quand on n'en est pas
 propriétaire » rejoue donc à part le montage réel.

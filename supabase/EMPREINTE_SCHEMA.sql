@@ -17,7 +17,7 @@
 --     des écarts : elles servent à l'analyse.
 --
 -- Fichier GÉNÉRÉ par supabase/tests-securite/empreinte.mjs à partir des
--- migrations du dépôt (dernière : 20261221000038_part_myklintown). Ne pas le modifier à la main :
+-- migrations du dépôt (dernière : 20261228000039_postgis_extensions). Ne pas le modifier à la main :
 -- après toute nouvelle migration, `npm run empreinte` dans supabase/tests-securite.
 -- Empreinte attendue : 188 fonctions, 66 tables, 119 politiques, 79 déclencheurs, 167 index, 365 contraintes, 23 types, 4 stockages.
 -- =============================================================================
@@ -492,8 +492,8 @@ with attendu (categorie, objet, valeur, migration) as (
     ('fonction', 'conservation_identite()', '304f03fd2f50|invoker|search_path=public|anon=non|connecte=oui', '20261130000033_pieces_identite'),
     ('fonction', 'consigne_terrain_calculee(p_statut text, p_reste numeric, p_a_valider numeric)', 'fb756a2b7f0c|invoker|search_path=public|anon=non|connecte=oui', '20261019000013_delai_grace_blocage'),
     ('fonction', 'contour_zone_valide(p_contour jsonb)', '94687f550228|invoker|search_path=public, extensions|anon=non|connecte=oui', '20261116000024_zones_depots_dossier'),
-    ('fonction', 'create_incident_terrain(p_type type_incident_terrain, p_lat double precision, p_lng double precision, p_description text, p_photo_url text)', 'e1a6758250e0|invoker|search_path=public|anon=non|connecte=non', '20261114000022_liste_attente_gardes_creation'),
-    ('fonction', 'create_signalement(p_type type_signalement, p_lat double precision, p_lng double precision, p_description text, p_photo_url text)', '5fd2c82cd85b|invoker|search_path=public|anon=non|connecte=non', '20261114000022_liste_attente_gardes_creation'),
+    ('fonction', 'create_incident_terrain(p_type type_incident_terrain, p_lat double precision, p_lng double precision, p_description text, p_photo_url text)', 'e1a6758250e0|invoker|search_path=public, extensions|anon=non|connecte=non', '20261228000039_postgis_extensions'),
+    ('fonction', 'create_signalement(p_type type_signalement, p_lat double precision, p_lng double precision, p_description text, p_photo_url text)', '5fd2c82cd85b|invoker|search_path=public, extensions|anon=non|connecte=non', '20261228000039_postgis_extensions'),
     ('fonction', 'creer_code_agrement(p_destinataire text, p_telephone text, p_commune uuid)', 'e1c3b9dab4c4|definer|search_path=public|anon=non|connecte=oui', '20261019000016_mairie_par_commune'),
     ('fonction', 'creer_invitation_employe(p_employe uuid)', '23386ac6aca9|definer|search_path=public|anon=non|connecte=oui', '20261011000009_audit_securite'),
     ('fonction', 'creer_lien_paiement(p_facture uuid)', '7bda315f071f|definer|search_path=public|anon=non|connecte=oui', '20261006000008_paiement_en_ligne'),
@@ -1162,7 +1162,7 @@ infos (categorie, objet, detail) as (
 select etat, categorie, objet, migration, detail
 from (
   select 0 as rang, 'OK' as etat, 'synthèse' as categorie, 'aucun écart' as objet,
-         '20261221000038_part_myklintown' as migration,
+         '20261228000039_postgis_extensions' as migration,
          (select count(*) from attendu)::text || ' objets conformes aux migrations' as detail
    where not exists (select 1 from ecarts)
   union all
