@@ -5,7 +5,7 @@ import { redirect } from 'next/navigation';
 import { getSupabase, rpc } from '@/lib/server';
 import { normaliserNom } from '@/lib/metier';
 import type { ActionState } from '@/lib/types';
-import { messageLisible } from '@/lib/format';
+import { estMotDePasseFacile, MESSAGE_MOT_DE_PASSE_FACILE, messageLisible } from '@/lib/format';
 
 /** Nom et téléphone du compte connecté (le rôle, lui, reste verrouillé en base). */
 export async function majProfilAction(_p: ActionState, fd: FormData): Promise<ActionState> {
@@ -32,6 +32,8 @@ export async function changerMotDePasseAction(_p: ActionState, fd: FormData): Pr
   const supabase = await getSupabase();
   const { error } = await supabase.auth.updateUser({ password: motDePasse });
   if (error) {
+    // À tester d'abord : ce refus dit aussi « choose a different one ».
+    if (estMotDePasseFacile(error)) return { error: MESSAGE_MOT_DE_PASSE_FACILE };
     return {
       error: /different|same/i.test(error.message)
         ? 'Choisissez un mot de passe différent de l’actuel.'
