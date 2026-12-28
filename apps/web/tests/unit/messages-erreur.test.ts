@@ -4,7 +4,7 @@
  * dans l'adresse (un lien fabriqué ailleurs n'affiche rien).
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { MESSAGE_RESEAU, messageLisible } from '@/lib/format';
+import { MESSAGE_MOT_DE_PASSE_FACILE, MESSAGE_RESEAU, messageLisible } from '@/lib/format';
 
 const etat = vi.hoisted(() => ({ cookies: new Map<string, { value: string; options: Record<string, unknown> }>(), redirigeVers: '' }));
 
@@ -14,6 +14,12 @@ vi.mock('next/headers', () => ({
     set: (nom: string, value: string, options: Record<string, unknown>) => etat.cookies.set(nom, { value, options }),
   }),
 }));
+const majMotDePasse = vi.hoisted(() => vi.fn());
+vi.mock('@/lib/server', () => ({
+  getSupabase: async () => ({ auth: { updateUser: majMotDePasse } }),
+  rpc: vi.fn(),
+}));
+vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
 vi.mock('next/navigation', () => ({
   redirect: (url: string) => {
     etat.redirigeVers = url;
@@ -61,6 +67,27 @@ describe('messageLisible (W7)', () => {
     expect(messageLisible(null)).toBe('Une erreur est survenue.');
     expect(messageLisible({ message: '  ' })).toBe('Une erreur est survenue.');
     expect(messageLisible('Facture introuvable')).toBe('Facture introuvable');
+  });
+});
+
+describe('mot de passe refusé par Supabase Auth', () => {
+  const refus = { message: 'Password is known to be weak and easy to guess, please choose a different one.', code: 'weak_password', status: 422 };
+
+  it('le refus est expliqué en français, par le code comme par le texte', () => {
+    expect(messageLisible(refus)).toBe(MESSAGE_MOT_DE_PASSE_FACILE);
+    expect(messageLisible({ code: 'weak_password', message: 'Password should contain at least one character of each.' })).toBe(MESSAGE_MOT_DE_PASSE_FACILE);
+    expect(messageLisible({ message: refus.message })).toBe(MESSAGE_MOT_DE_PASSE_FACILE);
+  });
+
+  it('changer de mot de passe : ne pas confondre avec « différent de l’actuel »', async () => {
+    const { changerMotDePasseAction } = await import('@/lib/compte-actions');
+    const fd = new FormData();
+    fd.set('password', 'password123');
+    fd.set('confirmation', 'password123');
+    majMotDePasse.mockResolvedValueOnce({ error: refus });
+    expect(await changerMotDePasseAction({}, fd)).toEqual({ error: MESSAGE_MOT_DE_PASSE_FACILE });
+    majMotDePasse.mockResolvedValueOnce({ error: { message: 'New password should be different from the old password.', code: 'same_password' } });
+    expect(await changerMotDePasseAction({}, fd)).toEqual({ error: 'Choisissez un mot de passe différent de l’actuel.' });
   });
 });
 

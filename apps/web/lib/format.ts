@@ -301,6 +301,19 @@ export function nomFichier(texte: string): string {
 
 // --- Messages d'erreur montrés à l'utilisateur ----------------------------------
 
+export const MESSAGE_MOT_DE_PASSE_FACILE =
+  'Ce mot de passe est trop facile à deviner, ou il figure dans une liste de mots de passe volés. Choisissez-en un autre, que vous n’utilisez nulle part ailleurs.';
+
+/**
+ * Mot de passe refusé par Supabase Auth : trop simple, ou connu des listes de
+ * mots de passe volés (réglage « leaked password protection »). Réessayer le
+ * même ne sert à rien : il faut le dire.
+ */
+export function estMotDePasseFacile(e: { message?: string; code?: string } | null | undefined): boolean {
+  if (!e) return false;
+  return e.code === 'weak_password' || /password is known to be weak/i.test(e.message ?? '');
+}
+
 const ERREUR_GENERIQUE = 'L’opération n’a pas pu aboutir. Réessayez ; si cela continue, prévenez l’équipe MyKlinTown.';
 
 /**
@@ -316,6 +329,7 @@ export function messageLisible(e: { message?: string; code?: string; status?: nu
   const m = (err.message ?? '').trim();
   if (!m) return 'Une erreur est survenue.';
   if (estErreurReseau(err)) return MESSAGE_RESEAU;
+  if (estMotDePasseFacile(err)) return MESSAGE_MOT_DE_PASSE_FACILE;
   if (/row-level security|permission denied|insufficient privilege/i.test(m)) return 'Action refusée : vos droits ne le permettent pas.';
   // Un reçu MTN ou Orange ne règle qu'un paiement (migration 20261217000037).
   if (/paiements_clients_reference_unique/.test(m)) return 'Cet identifiant de transaction est déjà enregistré sur un autre paiement.';

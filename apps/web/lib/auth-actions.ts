@@ -4,7 +4,7 @@ import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { createServerSupabase } from '@myklintown/db/server';
 import { homeForRole, isSelfServiceRole, type UserRole } from './roles';
-import { estErreurReseau, MESSAGE_RESEAU } from './format';
+import { estErreurReseau, estMotDePasseFacile, MESSAGE_MOT_DE_PASSE_FACILE, MESSAGE_RESEAU } from './format';
 import { normaliserNom } from './metier';
 import { destinationApresConnexion } from './destination';
 import { origineDemande, type Supa } from './server';
@@ -190,6 +190,7 @@ export async function updatePasswordAction(
 
   const { error } = await supabase.auth.updateUser({ password: motDePasse });
   if (error) {
+    if (estMotDePasseFacile(error)) return { error: MESSAGE_MOT_DE_PASSE_FACILE };
     return { error: 'Le mot de passe n’a pas pu être enregistré. Réessayez.' };
   }
 
