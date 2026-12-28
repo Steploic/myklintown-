@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { appelPlanifieValide } from '@/lib/paiement/fournisseur';
+import { suivreTache } from '@/lib/taches';
 import { rapprocherPaiements } from '@/lib/paiement/service';
 import { rapprocherVirements } from '@/lib/paiement/virements';
 
@@ -21,6 +22,10 @@ export async function GET(request: Request) {
   if (!appelPlanifieValide(request.headers.get('authorization'), process.env.CRON_SECRET)) {
     return NextResponse.json({ ok: false }, { status: 401 });
   }
+  return suivreTache('rapprochement', executer);
+}
+
+async function executer() {
   try {
     const bilan = await rapprocherPaiements();
     if (!bilan) return NextResponse.json({ ok: true, actif: false });

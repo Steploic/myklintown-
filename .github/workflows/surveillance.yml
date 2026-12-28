@@ -1,0 +1,33 @@
+name: Surveillance du site
+
+# Site, base et tâches planifiées. En cas de panne, l'exécution échoue et GitHub
+# envoie un e-mail à la dernière personne qui a modifié l'horaire ci-dessous.
+# GitHub lance à l'heure près, et coupe l'horaire après 60 jours sans activité
+# dans le dépôt (il prévient avant) : Actions → Surveillance → Enable.
+on:
+  schedule:
+    - cron: '7,37 * * * *'
+  workflow_dispatch:
+  # Sur une PR qui touche la surveillance : les pages seulement, car la partie
+  # « base et tâches » n'est en ligne qu'après la fusion.
+  pull_request:
+    paths:
+      - .github/workflows/surveillance.yml
+      - apps/web/scripts/surveillance.mjs
+
+permissions:
+  contents: read
+
+concurrency:
+  group: surveillance-${{ github.ref }}
+
+jobs:
+  surveillance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - name: Site, base et tâches
+        run: node apps/web/scripts/surveillance.mjs
+        env:
+          PAGES_SEULEMENT: ${{ github.event_name == 'pull_request' && '1' || '' }}
