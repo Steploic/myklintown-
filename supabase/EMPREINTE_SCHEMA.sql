@@ -17,9 +17,9 @@
 --     des écarts : elles servent à l'analyse.
 --
 -- Fichier GÉNÉRÉ par supabase/tests-securite/empreinte.mjs à partir des
--- migrations du dépôt (dernière : 20261228000039_postgis_extensions). Ne pas le modifier à la main :
+-- migrations du dépôt (dernière : 20261228000040_suivi_taches). Ne pas le modifier à la main :
 -- après toute nouvelle migration, `npm run empreinte` dans supabase/tests-securite.
--- Empreinte attendue : 188 fonctions, 66 tables, 119 politiques, 79 déclencheurs, 167 index, 365 contraintes, 23 types, 4 stockages.
+-- Empreinte attendue : 190 fonctions, 67 tables, 119 politiques, 79 déclencheurs, 168 index, 367 contraintes, 23 types, 4 stockages.
 -- =============================================================================
 with attendu (categorie, objet, valeur, migration) as (
   values
@@ -336,6 +336,8 @@ with attendu (categorie, objet, valeur, migration) as (
     ('contrainte', 'signalements · signalements_resolved_by_user_id_fkey', 'f|e801c634e7c1', '20260526000001_init'),
     ('contrainte', 'structures · structures_pkey', 'p|90276e02fff4', '20260526000001_init'),
     ('contrainte', 'structures · structures_secteur_id_fkey', 'f|c15f95863330', '20260526000001_init'),
+    ('contrainte', 'taches_suivies · taches_suivies_delai_check', 'c|438b2531dc5c', '20261228000040_suivi_taches'),
+    ('contrainte', 'taches_suivies · taches_suivies_pkey', 'p|986d44790cb7', '20261228000040_suivi_taches'),
     ('contrainte', 'tournee_equipe · tournee_equipe_employe_id_fkey', 'f|fbf06f6b2b49', '20261005000007_espace_employe'),
     ('contrainte', 'tournee_equipe · tournee_equipe_entreprise_id_fkey', 'f|c633954251b9', '20261005000007_espace_employe'),
     ('contrainte', 'tournee_equipe · tournee_equipe_pkey', 'p|fbb8858d62c6', '20261005000007_espace_employe'),
@@ -535,6 +537,7 @@ with attendu (categorie, objet, valeur, migration) as (
     ('fonction', 'est_gerant(p_entreprise uuid)', '03ef861466c8|definer|search_path=public|anon=non|connecte=oui', '20261005000007_espace_employe'),
     ('fonction', 'est_membre(p_entreprise uuid)', '36b7d28eb2bf|definer|search_path=public|anon=non|connecte=oui', '20261114000022_liste_attente_gardes_creation'),
     ('fonction', 'est_superviseur()', 'bdc4b88e4ea1|definer|search_path=public|anon=non|connecte=oui', '20261126000027_sans_mairie'),
+    ('fonction', 'etat_taches()', '86f18b13b85b|definer|search_path=public|anon=non|connecte=non', '20261228000040_suivi_taches'),
     ('fonction', 'etat_terrain_client(p_client uuid, p_jour date)', '296286dd2c7e|invoker|search_path=public|anon=non|connecte=non', '20261019000013_delai_grace_blocage'),
     ('fonction', 'factures_emission()', 'c2f969a13644|definer|search_path=public|anon=non|connecte=non', '20261019000014_charte_facture_conforme'),
     ('fonction', 'factures_inalterable()', '955648d12872|invoker|search_path=public|anon=non|connecte=non', '20261019000014_charte_facture_conforme'),
@@ -580,6 +583,7 @@ with attendu (categorie, objet, valeur, migration) as (
     ('fonction', 'mon_entreprise()', '535dfaed7980|definer|search_path=public|anon=non|connecte=oui', '20261011000009_audit_securite'),
     ('fonction', 'normaliser_code_invitation(p text)', '195d67e4a0b5|invoker|search_path=public|anon=non|connecte=oui', '20261011000009_audit_securite'),
     ('fonction', 'normaliser_nom(p text)', '474d1a3e1831|invoker|search_path=public|anon=non|connecte=oui', '20261011000009_audit_securite'),
+    ('fonction', 'noter_tache(p_tache text, p_reussi boolean)', 'd63cb061bcf1|definer|search_path=public|anon=non|connecte=non', '20261228000040_suivi_taches'),
     ('fonction', 'noter_versement_part(p_entreprise uuid, p_methode text, p_reference text, p_montant integer)', 'e6870e1dd935|definer|search_path=public|anon=non|connecte=oui', '20261221000038_part_myklintown'),
     ('fonction', 'nouveau_code_invitation()', '987441a43226|invoker|search_path=public|anon=non|connecte=non', '20261011000009_audit_securite'),
     ('fonction', 'orienter_demande_devis(p_demande uuid, p_commune uuid, p_entreprise uuid)', 'ae9e085f2f11|definer|search_path=public|anon=non|connecte=oui', '20261111000019_devis_routage'),
@@ -799,6 +803,7 @@ with attendu (categorie, objet, valeur, migration) as (
     ('index', 'signalements_pkey', '1dead10cf7f4', '20260526000001_init'),
     ('index', 'signalements_statut_idx', '2a8da8d5c851', '20260526000001_init'),
     ('index', 'structures_pkey', '2f56ded3e99e', '20260526000001_init'),
+    ('index', 'taches_suivies_pkey', '0128f2c2aba5', '20261228000040_suivi_taches'),
     ('index', 'tournee_equipe_employe_idx', '4212553d3919', '20261005000007_espace_employe'),
     ('index', 'tournee_equipe_pkey', 'bbbcb7a10991', '20261005000007_espace_employe'),
     ('index', 'tournees_date_idx', 'dd034bcd2fdf', '20260526000001_init'),
@@ -1001,6 +1006,7 @@ with attendu (categorie, objet, valeur, migration) as (
     ('table', 'secteurs', 'table|rls=oui|colonnes=874f0ef5de02|anon=-', '20261114000022_liste_attente_gardes_creation'),
     ('table', 'signalements', 'table|rls=oui|colonnes=ec564180758b|anon=-', '20261114000022_liste_attente_gardes_creation'),
     ('table', 'structures', 'table|rls=oui|colonnes=596fc7aa7651|anon=-', '20261114000022_liste_attente_gardes_creation'),
+    ('table', 'taches_suivies', 'table|rls=oui|colonnes=14c24650e095|anon=-', '20261228000040_suivi_taches'),
     ('table', 'tournee_equipe', 'table|rls=oui|colonnes=a1b454c6e480|anon=siud', '20261005000007_espace_employe'),
     ('table', 'tournees', 'table|rls=oui|colonnes=09554e1f55a9|anon=-', '20261114000022_liste_attente_gardes_creation'),
     ('table', 'tournees_precollecte', 'table|rls=oui|colonnes=2577178da71d|anon=siud', '20261130000032_tournees_sur_carte'),
@@ -1162,7 +1168,7 @@ infos (categorie, objet, detail) as (
 select etat, categorie, objet, migration, detail
 from (
   select 0 as rang, 'OK' as etat, 'synthèse' as categorie, 'aucun écart' as objet,
-         '20261228000039_postgis_extensions' as migration,
+         '20261228000040_suivi_taches' as migration,
          (select count(*) from attendu)::text || ' objets conformes aux migrations' as detail
    where not exists (select 1 from ecarts)
   union all

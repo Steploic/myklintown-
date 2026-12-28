@@ -2708,6 +2708,24 @@ export const ATTAQUES = [
       return reference || depasse;
     },
   },
+  {
+    id: 'taches-suivies',
+    titre: 'Un visiteur ou un compte lit le suivi des tâches, ou fait passer une tâche pour réussie',
+    async jouer(db, s) {
+      const avant = await valeur(db, `select count(*)::int from public.taches_suivies where dernier_passage is not null`);
+      let ouvert = false;
+      for (const qui of ['anon', s.victime, s.gerantA, s.admin]) {
+        for (const sql of [
+          `select public.noter_tache('identites', true)`,
+          `select * from public.etat_taches()`,
+          `select * from public.taches_suivies`,
+          `update public.taches_suivies set reussi = true`,
+        ]) ouvert = (await accepte(db, qui, sql)) || ouvert;
+      }
+      const apres = await valeur(db, `select count(*)::int from public.taches_suivies where dernier_passage is not null`);
+      return ouvert || apres !== avant;
+    },
+  },
 ];
 
 /** Migration 0030 (reversements aux précollecteurs, remboursements) présente dans la base ? */
@@ -4976,6 +4994,56 @@ export const PARCOURS = [
       [l] = await solde();
       if (Number(l.reste_fcfa) !== 0 || l.jours_retard !== 0 || l.plus_ancienne_part !== null) throw new Error(`soldé : ${JSON.stringify(l)}`);
       if (await accepte(db, s.admin, `select public.noter_versement_part($1, 'especes', null, 1)`, [ent])) throw new Error('versement au-delà de la part');
+    },
+  },
+  {
+    titre: 'Suivi des tâches : en attente, réussie, en échec, en retard, et relevé pg_cron',
+    async jouer(db) {
+      const etat = async (t) =>
+        (await comme(db, 'service', (tx) => tx.query(`select etat from public.etat_taches() where tache = $1`, [t]))).rows[0]?.etat;
+      const noter = (ok) => comme(db, 'service', (tx) => tx.query(`select public.noter_tache('identites', $1)`, [ok]));
+      const attendre = async (t, voulu) => {
+        const lu = await etat(t);
+        if (lu !== voulu) throw new Error(`${t} : ${lu} au lieu de ${voulu}`);
+      };
+      await attendre('identites', 'en_attente');
+      await db.query(`update public.taches_suivies set suivie_depuis = now() - interval '28 hours' where tache = 'identites'`);
+      await attendre('identites', 'retard'); // jamais passée : CRON_SECRET absent, tâche retirée de Vercel…
+      await noter(true);
+      await attendre('identites', 'ok');
+      await noter(false);
+      await attendre('identites', 'echec');
+      await noter(true);
+      await db.query(`update public.taches_suivies set dernier_succes = now() - interval '28 hours' where tache = 'identites'`);
+      await attendre('identites', 'retard');
+      await attendre('rapprochement', 'en_attente');
+      let refus = false;
+      try {
+        await comme(db, 'service', (tx) => tx.query(`select public.noter_tache('inconnue', true)`));
+      } catch {
+        refus = true;
+      }
+      if (!refus) throw new Error('tâche inconnue acceptée');
+
+      // pg_cron n'existe pas ici : la tâche est signalée. Puis un faux journal.
+      await attendre('indicateurs', 'absente');
+      await db.exec(`create schema cron;
+        create table cron.job (jobid bigint, jobname text, active boolean);
+        create table cron.job_run_details (jobid bigint, status text, start_time timestamptz);
+        insert into cron.job values (1, 'mkt-releves-indicateurs', true);`);
+      try {
+        await attendre('indicateurs', 'retard');
+        await db.exec(`insert into cron.job_run_details values (1, 'succeeded', now() - interval '28 hours')`);
+        await attendre('indicateurs', 'retard');
+        await db.exec(`insert into cron.job_run_details values (1, 'succeeded', now() - interval '2 hours'), (1, 'running', now())`);
+        await attendre('indicateurs', 'ok');
+        await db.exec(`insert into cron.job_run_details values (1, 'failed', now() - interval '1 hour')`);
+        await attendre('indicateurs', 'echec');
+        await db.exec(`update cron.job set active = false`);
+        await attendre('indicateurs', 'absente');
+      } finally {
+        await db.exec(`drop schema cron cascade`);
+      }
     },
   },
 ];

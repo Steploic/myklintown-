@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { appelPlanifieValide } from '@/lib/paiement/fournisseur';
+import { suivreTache } from '@/lib/taches';
 import { reversementsAutomatiques } from '@/lib/paiement/virements';
 
 export const dynamic = 'force-dynamic';
@@ -18,6 +19,10 @@ export async function GET(request: Request) {
   if (!appelPlanifieValide(request.headers.get('authorization'), process.env.CRON_SECRET)) {
     return NextResponse.json({ ok: false }, { status: 401 });
   }
+  return suivreTache('reversements', executer);
+}
+
+async function executer() {
   if (process.env.REVERSEMENTS_AUTOMATIQUES !== '1') return NextResponse.json({ ok: true, actif: false });
   try {
     const bilan = await reversementsAutomatiques();
