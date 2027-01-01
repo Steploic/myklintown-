@@ -9,7 +9,7 @@
     "empreinte": "node empreinte.mjs"
   },
   "devDependencies": {
-    "@electric-sql/pglite": "0.5.15",
-    "@electric-sql/pglite-postgis": "0.2.15"
+    "@electric-sql/pglite": "0.6.4",
+    "@electric-sql/pglite-postgis": "0.3.4"
   }
 }
